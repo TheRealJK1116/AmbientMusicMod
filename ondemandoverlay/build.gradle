@@ -4,24 +4,25 @@ plugins {
 
 def getKeystoreProperties() {
     def properties = new Properties()
-    properties.setProperty("keyAlias", "")
-    properties.setProperty("keyPassword", "")
-    properties.setProperty("storeFile", "")
-    properties.setProperty("storePassword", "")
     try {
         def propertiesFile = rootProject.file("local.properties")
         if (propertiesFile.exists()) {
             properties.load(new FileInputStream(propertiesFile))
         }
     } catch (Exception ignored) {
-        properties = null
         println "Unable to read keystore"
     }
     return properties
 }
 
+// Only configure signing when a real keystore is present (see app/build.gradle)
+def keystoreProperties = getKeystoreProperties()
+def keystoreStoreFilePath = keystoreProperties.getProperty("storeFile")
+def hasValidKeystore = keystoreStoreFilePath != null && !keystoreStoreFilePath.trim().isEmpty() &&
+        file(keystoreStoreFilePath).exists()
+
 android {
-    compileSdk 32
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.kieronquinn.app.ondemandoverlay"
@@ -33,12 +34,11 @@ android {
 
     signingConfigs {
         release {
-            def keystore = getKeystoreProperties()
-            if (keystore != null) {
-                storeFile file(keystore.getProperty("storeFile"))
-                storePassword keystore.getProperty("storePassword")
-                keyAlias keystore.getProperty("keyAlias")
-                keyPassword keystore.getProperty("keyPassword")
+            if (hasValidKeystore) {
+                storeFile file(keystoreStoreFilePath)
+                storePassword keystoreProperties.getProperty("storePassword")
+                keyAlias keystoreProperties.getProperty("keyAlias")
+                keyPassword keystoreProperties.getProperty("keyPassword")
             }
         }
     }
@@ -46,7 +46,9 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            if (hasValidKeystore) {
+                signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             buildOutputs.all {
                 outputFileName = "OnDemandOverlay.apk"
@@ -64,6 +66,13 @@ android {
 dependencies {}
 
 task copyOverlay(type: Copy, dependsOn: 'build') {
+    doFirst {
+        //The overlay APK must be signed for the system to accept it; fail clearly here
+        //instead of packaging an unusable module (see readme for keystore setup)
+        if (!hasValidKeystore) {
+            throw new GradleException("OnDemandOverlay needs a signing keystore: add storeFile, storePassword, keyAlias and keyPassword to local.properties before building the module")
+        }
+    }
     from buildDir.path + "/outputs/apk/release/OnDemandOverlay.apk"
     into projectDir.path + "/module/install/"
 }

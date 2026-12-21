@@ -4,7 +4,7 @@
 **Date:** 2026-12-21
 **Scope:** all 4 modules — `app`, `astrea`, `systemstubs`, `ondemandoverlay`
 
-> **Status update:** Phases 1 and 2 of §7 have been implemented on this branch —
+> **Status update:** Phases 1–3 of §7 have been implemented on this branch —
 > **Phase 1:** B1 (receiver export flags + non-throwing `hasValidSecurityTag()` + widget-flow
 > verification), B2 (`firstNotNull()` + missing `return@callbackFlow`), B5 (token persisted on
 > first access), B6/B7/B8 (null/return guards), and the `app/release/` build artifacts removed
@@ -17,7 +17,14 @@
 > I1 (`getServiceDispatcher` reflects on the receiver, not a static global),
 > I2 (settings preloaded off the main thread at app start), I3 (`hasStarted` is now an
 > `AtomicBoolean`).
-> Phase 3–4 remain outstanding.
+> **Phase 3:** Hilt plugin aligned to 2.50, keystore signing made conditional (fresh
+> checkouts build), app protoc bumped to 3.25.2 (dead `protoc-gen-javalite` blocks dropped),
+> compileSdk unified to 35 across all modules, stale ondemandoverlay manifest attributes
+> removed, root clean task moved off deprecated `buildDir`. Deliberately deferred (reasons in
+> §4): jetifier + jitpack dep refresh (jitpack.io unreachable to verify), security-crypto
+> replacement (no newer release exists), kapt→KSP, astrea protoc (must not exceed gRPC's
+> transitive protobuf runtime).
+> Phase 4 remains outstanding.
 
 ---
 
@@ -188,21 +195,39 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
    `id 'com.google.dagger.hilt.android' version '2.41' apply false` while dependencies use
    `hilt-android:2.50` / `dagger:2.50` / `hilt-compiler:2.50`, and modules apply the *legacy*
    plugin id `dagger.hilt.android.plugin`. Align everything on one version (2.50).
+   **✅ Fixed in Phase 3:** root plugin now declares 2.50; modules keep the legacy id, which
+   resolves to the same plugin class from the buildscript classpath.
 2. **Signing config breaks keystore-less builds:** `getKeystoreProperties()` returns props with
    empty strings when `local.properties` is absent (`file("")`), and if the file exists but
    lacks `storeFile`, `file(null)` throws at configuration time — **even `assembleDebug`
    fails** with a cryptic error. Apply `signingConfig` only when all four properties are
    non-empty; leave debug unsigned otherwise.
+   **✅ Fixed in Phase 3:** both `app` and `ondemandoverlay` configure signing only when a
+   real keystore file exists (path non-empty + file present). Fresh checkouts build — debug
+   falls back to AGP's default debug key; `buildOverlay` still fails fast with a clear
+   message because the overlay APK must be signed for the system to accept it.
 3. **Protoc/runtime skew:** app uses `protoc 3.19.2` (2021, known CVEs) with
    `protobuf-javalite:3.25.2`; astrea uses `protoc 3.22.3`; the configured
    `protoc-gen-javalite:3.0.0` plugin artifact is never applied (tasks only use the built-in
    `option 'lite'`). Upgrade protoc to 3.25.x and drop the unused plugin block.
+   **✅ Fixed in Phase 3 (app):** protoc → 3.25.2 (exactly matching the runtime) and the dead
+   plugin blocks dropped from `app` + `astrea`. **astrea intentionally stays on 3.22.3:**
+   gencode newer than gRPC's transitive protobuf runtime (grpc-protobuf-lite 1.54) risks
+   `NoSuchMethodError`, while old gencode running against a newer runtime is safe — astrea's
+   generated code also runs against 3.25.2 in the merged app dex.
 4. **compileSdk inconsistency:** app 35 / astrea 33 / systemstubs 32 / ondemandoverlay 32, plus
    stale hardcoded `android:compileSdkVersion` attributes in the ondemandoverlay manifest.
    Unify on 35 (libs' manifests merge into the app).
+   **✅ Fixed in Phase 3:** all modules on compileSdk 35 (safe — compileSdk only adds APIs;
+   the overlay's `targetSdk` deliberately stays 32); stale manifest attributes removed.
 5. **Deprecated/legacy config:** `android.enableJetifier=true` (slow; audit whether still
    needed), `rootProject.buildDir` (deprecated in Gradle 8.10), `kotlin-kapt` (Kotlin 2.x
    deprecates kapt; Hilt supports KSP), legacy Hilt plugin id.
+   **✅ Fixed in Phase 3:** `rootProject.buildDir` → `layout.buildDirectory`.
+   **Deferred with reasons:** jetifier stays on — jitpack.io is unreachable from the audit
+   environment, so the three jitpack AARs cannot be checked for `android.support` usage and
+   disabling it blind risks runtime breakage; kapt→KSP needs iterative compile verification;
+   the legacy Hilt id resolves to the same plugin (no functional benefit to changing it).
 6. **Aged third-party deps (jitpack, largely unmaintained):**
    `com.github.alxrm:audiowave-progressbar:0.9.2`, `com.github.duanhong169:colorpicker:1.1.6`,
    `com.github.judemanutd:autostarter:1.1.0`;
@@ -212,6 +237,7 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
    `20240901` snapshot; the update flow supersedes them, but the fallback is ~2 years old.
 8. **Repo hygiene:** `app/release/baselineProfiles/*` and `app/release/output-metadata.json`
    (build outputs) are tracked in git — delete and ignore `app/release/`.
+   **✅ Done in Phase 1:** directory removed from git and ignored.
 9. **ondemandoverlay:** `module.prop` says version 1.1 / versionCode 11 while the Gradle APK is
    `1.0` / `1` (cosmetic mismatch); `customize.sh` has an unreachable `abortexit` after `abort`.
 10. **Zero tests:** `testImplementation junit` is declared but there are **no test sources at
@@ -293,11 +319,13 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
 8. B9: safe enum/color readers.
 9. I1–I3 quick hardening (`invoke(this)`, async prefs preload, `@Volatile`).
 
-**Phase 3 — build modernisation**
-10. Align Hilt 2.50 everywhere; conditional signing; protoc 3.25.x; unify compileSdk 35;
-    audit jetifier; (optionally migrate kapt→KSP for Room/Hilt).
+**Phase 3 — build modernisation ✅ done**
+10. ~~Align Hilt 2.50 everywhere; conditional signing; protoc 3.25.x; unify compileSdk 35;~~
+    done (see §4 items 1–5 for details and the deferred jetifier/kapt notes).
 11. Refresh the three jitpack UI deps and `security-crypto` (or replace with plain
-    `EncryptedFile`/DataStore as appropriate).
+    `EncryptedFile`/DataStore as appropriate) — **deferred:** jitpack.io unreachable to verify
+    alternatives offline; `security-crypto` has no newer release (replacement is a design +
+    compile task, candidate for Phase 4 alongside tests).
 
 **Phase 4 — process**
 12. Add unit tests for the pure logic (settings converters, update-state machine, backup

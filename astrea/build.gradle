@@ -8,7 +8,7 @@ plugins {
 }
 
 android {
-    compileSdk 33
+    compileSdk 35
 
     defaultConfig {
         minSdk 28
@@ -42,9 +42,9 @@ protobuf {
         grpc {
             artifact = 'io.grpc:protoc-gen-grpc-java:1.54.0'
         }
-        javalite {
-            artifact = 'com.google.protobuf:protoc-gen-javalite:3.0.0'
-        }
+        //The unused protoc-gen-javalite plugin declaration has been removed; the built-in
+        //'lite' option below is what actually generates the lite runtime code. protoc stays
+        //at 3.22.3 to remain compatible with the protobuf runtime pulled in by grpc.
     }
     generateProtoTasks {
         all().each { task ->
