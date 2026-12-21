@@ -10,6 +10,7 @@ import com.google.audio.ambientmusic.HistoryData
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository.RecognitionState
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository.RecognitionState.ErrorReason
 import com.kieronquinn.app.ambientmusicmod.repositories.RemoteSettingsRepository.SettingsState
+import com.kieronquinn.app.ambientmusicmod.utils.extensions.firstNotNull
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.safeQuery
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.safeRegisterContentObserver
 import com.kieronquinn.app.pixelambientmusic.IRecognitionCallback
@@ -22,8 +23,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -96,27 +97,31 @@ class RecognitionRepositoryImpl(
                 return@callbackFlow
             }
         }
-        val settings = remoteSettings.getRemoteSettings().first()
+        //Wait for a real state rather than the initial null emission, then bail out properly:
+        //without the return, recognition would still be requested after the flow is closed
+        val settings = remoteSettings.getRemoteSettings().firstNotNull()
         if(settings !is SettingsState.Available || !settings.mainEnabled){
             trySend(RecognitionState.Error(ErrorReason.DISABLED))
             close()
+            return@callbackFlow
         }
-        var hasStarted = false
+        //Read/written from binder callback threads as well as the collecting coroutine
+        val hasStarted = AtomicBoolean(false)
         async {
             delay(RECOGNITION_CALLBACK_TIMEOUT)
-            if(!hasStarted){
+            if(!hasStarted.get()){
                 trySend(RecognitionState.Error(ErrorReason.TIMEOUT))
                 close()
             }
         }
         val callback = object: IRecognitionCallback.Stub() {
             override fun onRecordingStarted() {
-                hasStarted = true
+                hasStarted.set(true)
                 trySend(RecognitionState.Recording(source))
             }
 
             override fun onRecognitionStarted() {
-                hasStarted = true
+                hasStarted.set(true)
                 trySend(RecognitionState.Recognising(source))
             }
 
@@ -124,20 +129,20 @@ class RecognitionRepositoryImpl(
                 result: RecognitionResult,
                 metadata: RecognitionMetadata?
             ) {
-                hasStarted = true
+                hasStarted.set(true)
                 trySend(RecognitionState.Recognised(result, metadata))
                 close()
             }
 
             override fun onRecognitionFailed(result: RecognitionFailure) {
-                hasStarted = true
+                hasStarted.set(true)
                 trySend(RecognitionState.Failed(result))
                 close()
             }
         }
         val metadata = RecognitionCallbackMetadata(source, includeAudio)
         val service = getService() ?: run {
-            hasStarted = true
+            hasStarted.set(true)
             trySend(RecognitionState.Error(ErrorReason.API_INCOMPATIBLE))
             close()
             return@callbackFlow

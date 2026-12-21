@@ -58,4 +58,15 @@ class EncryptedSettingsRepositoryImpl(
     override val externalAccessRecognitionEnabled =
         boolean(EXTERNAL_ACCESS_RECOGNITION_ENABLED, DEFAULT_ACCESS_EXTERNAL_RECOGNITION_ENABLED)
 
+    init {
+        //The default token is generated once per process; persist it on first ever access so
+        //it stays stable across restarts even if it was never saved via the settings UI
+        //(eg. external access enabled via the exported ENABLE broadcast)
+        if(!sharedPreferences.contains(EXTERNAL_ACCESS_TOKEN)) {
+            sharedPreferences.edit()
+                .putString(EXTERNAL_ACCESS_TOKEN, DEFAULT_EXTERNAL_ACCESS_TOKEN)
+                .commit()
+        }
+    }
+
 }

@@ -1,25 +1,30 @@
 package com.kieronquinn.app.ambientmusicmod.work
 
 import android.content.Context
-import androidx.work.Worker
+import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.kieronquinn.app.ambientmusicmod.repositories.BedtimeRepository
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 class BedtimeWorker(
     context: Context, workerParams: WorkerParameters
-) : Worker(context, workerParams), KoinComponent {
+) : CoroutineWorker(context, workerParams), KoinComponent {
 
     private val bedtimeRepository by inject<BedtimeRepository>()
 
-    override fun doWork(): Result {
-        GlobalScope.launch {
+    override suspend fun doWork(): Result {
+        return try {
             bedtimeRepository.checkTimeAndSyncWorkers()
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            //Report failure to WorkManager instead of launching untracked work in
+            //GlobalScope, which could be silently dropped or crash the process
+            Result.failure()
         }
-        return Result.success()
     }
 
 }

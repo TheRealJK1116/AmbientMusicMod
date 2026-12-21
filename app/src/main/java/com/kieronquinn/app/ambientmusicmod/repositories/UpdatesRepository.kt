@@ -58,6 +58,40 @@ interface UpdatesRepository {
 
 }
 
+/**
+ * Pure decision logic for the update state machine, extracted for unit testing.
+ * Note: any difference in the remote tag counts as an update, including a lower
+ * remote tag (known issue I5 — documented, not yet fixed).
+ */
+internal fun decideUpdateState(
+    localVersion: String?,
+    localVersionCode: Long?,
+    remoteRelease: GitHubRelease?
+): UpdateState {
+    val remoteVersion = remoteRelease?.tag
+    return when {
+        localVersion != null && localVersionCode != null && remoteRelease != null &&
+                remoteVersion != null && remoteVersion != localVersion -> {
+            UpdateState.UpdateAvailable(
+                localVersion,
+                localVersionCode,
+                remoteVersion,
+                remoteRelease
+            )
+        }
+        localVersion == null && remoteRelease !=  null && remoteVersion != null -> {
+            UpdateState.NotInstalled(remoteVersion, remoteRelease)
+        }
+        localVersion != null && localVersionCode != null && remoteVersion != null -> {
+            UpdateState.UpToDate(localVersion, localVersionCode)
+        }
+        remoteVersion == null && localVersion != null -> {
+            UpdateState.FailedToFetchUpdate
+        }
+        else -> UpdateState.FailedToFetchInitial
+    }
+}
+
 class UpdatesRepositoryImpl(
     private val gson: Gson,
     context: Context
@@ -154,28 +188,7 @@ class UpdatesRepositoryImpl(
         val remoteRelease = cachedRelease ?: provider.getCurrentRelease()?.also {
             it.cacheRelease(repository)
         }
-        val remoteVersion = remoteRelease?.tag
-        return when {
-            localVersion != null && localVersionCode != null && remoteRelease != null &&
-                    remoteVersion != null && remoteVersion != localVersion -> {
-                UpdateState.UpdateAvailable(
-                    localVersion,
-                    localVersionCode,
-                    remoteVersion,
-                    remoteRelease
-                )
-            }
-            localVersion == null && remoteRelease !=  null && remoteVersion != null -> {
-                UpdateState.NotInstalled(remoteVersion, remoteRelease)
-            }
-            localVersion != null && localVersionCode != null && remoteVersion != null -> {
-                UpdateState.UpToDate(localVersion, localVersionCode)
-            }
-            remoteVersion == null && localVersion != null -> {
-                UpdateState.FailedToFetchUpdate
-            }
-            else -> UpdateState.FailedToFetchInitial
-        }
+        return decideUpdateState(localVersion, localVersionCode, remoteRelease)
     }
 
     private fun GitHubProvider.getCurrentRelease(): GitHubRelease? {

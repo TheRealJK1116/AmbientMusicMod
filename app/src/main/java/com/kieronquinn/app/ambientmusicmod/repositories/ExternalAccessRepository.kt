@@ -10,6 +10,21 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
+/**
+ * External access token check, extracted for unit testing.
+ * [provided] is the "token" intent extra (null when missing); [expected] is the stored
+ * access token. When the token requirement is disabled, any request is accepted.
+ */
+internal fun verifyExternalAccessToken(
+    required: Boolean,
+    expected: String?,
+    provided: String?
+): Boolean {
+    if(!required) return true
+    if(provided == null) return false
+    return expected == provided
+}
+
 interface ExternalAccessRepository {
 
     fun onEnable(intent: Intent)
@@ -90,9 +105,11 @@ class ExternalAccessRepositoryImpl(
     }
 
     private suspend fun verifyTokenIfRequired(intent: Intent): Boolean {
-        if(!encryptedSettings.externalAccessRequireToken.get()) return true
-        val token = intent.getStringExtra(EXTRA_TOKEN) ?: return false
-        return encryptedSettings.externalAccessToken.get() == token
+        return verifyExternalAccessToken(
+            encryptedSettings.externalAccessRequireToken.get(),
+            encryptedSettings.externalAccessToken.get(),
+            intent.getStringExtra(EXTRA_TOKEN)
+        )
     }
 
     private suspend fun toggleEnabled(): Boolean {

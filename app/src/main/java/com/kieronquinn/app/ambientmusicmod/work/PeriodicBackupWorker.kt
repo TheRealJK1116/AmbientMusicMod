@@ -8,10 +8,10 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.BackoffPolicy
+import androidx.work.CoroutineWorker
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest.Companion.MIN_BACKOFF_MILLIS
-import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.kieronquinn.app.ambientmusicmod.R
 import com.kieronquinn.app.ambientmusicmod.components.notifications.NotificationChannel
@@ -23,9 +23,8 @@ import com.kieronquinn.app.ambientmusicmod.repositories.SettingsRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.SettingsRepository.LastBackup
 import com.kieronquinn.app.ambientmusicmod.repositories.SettingsRepository.PeriodicBackupInterval
 import com.kieronquinn.app.ambientmusicmod.ui.activities.MainActivity
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.time.Duration
@@ -35,7 +34,7 @@ import java.util.concurrent.TimeUnit
 class PeriodicBackupWorker(
     private val context: Context,
     workerParams: WorkerParameters
-) : Worker(context, workerParams), KoinComponent {
+) : CoroutineWorker(context, workerParams), KoinComponent {
 
     companion object {
         private val TAG = PeriodicBackupWorker::class.java.simpleName
@@ -122,19 +121,29 @@ class PeriodicBackupWorker(
         }
     }
 
-    override fun doWork(): Result {
-        context.handleBackup()
-        val workManager = WorkManager.getInstance(context)
-        enqueueOrCancelWorker(
-            workManager,
-            settingsRepository.periodicBackupEnabled.getSync(),
-            settingsRepository.periodicBackupInterval.getSync()
-        )
-        return Result.success()
+    override suspend fun doWork(): Result {
+        return try {
+            //Schedule (or cancel) the next run first so a long or failed backup cannot
+            //break the scheduling chain
+            val workManager = WorkManager.getInstance(context)
+            enqueueOrCancelWorker(
+                workManager,
+                settingsRepository.periodicBackupEnabled.getSync(),
+                settingsRepository.periodicBackupInterval.getSync()
+            )
+            context.handleBackup()
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            //Await the backup inline (previously fire-and-forget GlobalScope work) so
+            //WorkManager observes the real outcome instead of an instant false success
+            Result.failure()
+        }
     }
 
-    private fun Context.handleBackup() = GlobalScope.launch {
-        if(!settingsRepository.periodicBackupEnabled.get()) return@launch
+    private suspend fun Context.handleBackup() {
+        if(!settingsRepository.periodicBackupEnabled.get()) return
         createBackup().collect {
             when(it){
                 is BackupState.BackupComplete -> {

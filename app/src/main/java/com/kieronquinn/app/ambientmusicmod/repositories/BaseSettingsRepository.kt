@@ -98,6 +98,19 @@ interface BaseSettingsRepository: KoinComponent {
 
 }
 
+/**
+ * Reads a stored string as an enum constant, falling back to [default] when the value is
+ * missing, malformed, or the constant no longer exists (renamed/removed after an upgrade
+ * or downgrade). Extracted for unit testing; used by sharedEnum.
+ */
+inline fun <reified T : Enum<T>> parseEnumOrDefault(raw: String?, default: T): T {
+    return try {
+        java.lang.Enum.valueOf(T::class.java, raw)
+    }catch (e: Exception){
+        default
+    }
+}
+
 abstract class BaseSettingsRepositoryImpl: BaseSettingsRepository {
 
     private val gson by inject<Gson>()
@@ -179,9 +192,17 @@ abstract class BaseSettingsRepositoryImpl: BaseSettingsRepository {
     })
 
     private fun sharedColor(key: String, unusedDefault: Int) = ReadWriteProperty({
-        val rawColor = sharedPreferences.getString(key, "") ?: ""
+        val rawColor = try {
+            sharedPreferences.getString(key, "") ?: ""
+        }catch (e: ClassCastException){
+            "" //Wrong stored type - treat as unset
+        }
         if(rawColor.isEmpty()) Integer.MAX_VALUE
-        else Color.parseColor(rawColor)
+        else try {
+            Color.parseColor(rawColor)
+        }catch (e: IllegalArgumentException){
+            Integer.MAX_VALUE //Corrupt value - treat as unset rather than crash
+        }
     }, {
         sharedPreferences.edit().putString(key, it.toHexString()).commit()
     })
@@ -304,15 +325,14 @@ abstract class BaseSettingsRepositoryImpl: BaseSettingsRepository {
 
     inline fun <reified T : Enum<T>> sharedEnum(
         key: String,
-        default: Enum<T>
+        default: T
     ): ReadWriteProperty<Any?, T> {
         return object : ReadWriteProperty<Any?, T> {
 
             override operator fun getValue(thisRef: Any?, property: KProperty<*>): T {
-                return java.lang.Enum.valueOf(
-                    T::class.java,
-                    sharedPreferences.getString(key, default.name)
-                )
+                //Falls back to the default on type mismatch or a constant that no longer
+                //exists (renamed/removed enum value after an upgrade or downgrade)
+                return parseEnumOrDefault(sharedPreferences.getString(key, default.name), default)
             }
 
             override operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
@@ -320,28 +340,6 @@ abstract class BaseSettingsRepositoryImpl: BaseSettingsRepository {
             }
 
         }
-    }
-
-    protected inline fun <reified T> sharedList(
-        key: String,
-        default: List<T>,
-        crossinline transform: (List<T>) -> String,
-        crossinline reverseTransform: (String) -> List<T>
-    ) = ReadWriteProperty({
-        reverseTransform(sharedPreferences.getString(key, null) ?: transform(default))
-    }, {
-        sharedPreferences.edit().putString(key, transform(it)).commit()
-    })
-
-    private fun stringListTypeConverter(list: List<String>): String {
-        if (list.isEmpty()) return ""
-        return list.joinToString(",")
-    }
-
-    private fun stringListTypeReverseConverter(pref: String): List<String> {
-        if (pref.isEmpty()) return emptyList()
-        if (!pref.contains(",")) return listOf(pref.trim())
-        return pref.split(",")
     }
 
     protected inline fun <T> ReadWriteProperty(

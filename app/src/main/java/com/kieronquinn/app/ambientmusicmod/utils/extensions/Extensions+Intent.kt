@@ -19,9 +19,15 @@ fun Intent.applySecurity(context: Context) {
     putExtra(INTENT_KEY_SECURITY_TAG, securityTag)
 }
 
+/**
+ *  Non-throwing variant of [verifySecurity], safe to use in flow operators where an
+ *  unauthorised intent should be filtered out rather than crash the collecting coroutine.
+ */
+fun Intent.hasValidSecurityTag(): Boolean {
+    val securityTag = getParcelableExtra<PendingIntent>(INTENT_KEY_SECURITY_TAG) ?: return false
+    return securityTag.creatorPackage == BuildConfig.APPLICATION_ID
+}
+
 fun Intent.verifySecurity() {
-    getParcelableExtra<PendingIntent>(INTENT_KEY_SECURITY_TAG)?.let {
-        if(it.creatorPackage == BuildConfig.APPLICATION_ID) return
-    }
-    throw SecurityException("Unauthorised access")
+    if(!hasValidSecurityTag()) throw SecurityException("Unauthorised access")
 }

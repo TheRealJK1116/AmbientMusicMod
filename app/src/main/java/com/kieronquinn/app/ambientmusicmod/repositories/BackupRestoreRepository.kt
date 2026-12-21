@@ -39,6 +39,14 @@ import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipException
 import kotlin.math.roundToInt
 
+/**
+ * Backup files are only restorable when written by the same schema version.
+ * Extracted for unit testing — used by BackupRestoreRepositoryImpl.restoreBackup.
+ */
+internal fun isBackupVersionCompatible(version: Int): Boolean {
+    return version == Backup.VERSION
+}
+
 interface BackupRestoreRepository {
 
     fun createBackup(uri: Uri): Flow<BackupState>
@@ -242,6 +250,7 @@ class BackupRestoreRepositoryImpl(
         val file = createDocumentFile(uri)
         if(file == null || !file.canRead()) {
             emit(RestoreState.RestoreComplete(RestoreResult.FAILED_TO_OPEN))
+            return@flow
         }
         val backup = gson.contentProviderBackedReader(uri) {
             try {
@@ -260,7 +269,7 @@ class BackupRestoreRepositoryImpl(
     private suspend fun restoreBackup(
         flow: FlowCollector<RestoreState>, backup: Backup, options: RestoreOptions
     ): RestoreResult {
-        if(backup.version != Backup.VERSION) return RestoreResult.FAILED_VERSION_INCOMPATIBLE
+        if(!isBackupVersionCompatible(backup.version)) return RestoreResult.FAILED_VERSION_INCOMPATIBLE
         if(options.clearHistory){
             flow.emit(RestoreState.ClearingHistory)
             contentProvider.delete(URI_HISTORY, null, null)

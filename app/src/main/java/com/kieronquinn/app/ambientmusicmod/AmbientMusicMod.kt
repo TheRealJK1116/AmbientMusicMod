@@ -249,6 +249,23 @@ class AmbientMusicMod: Application() {
         super.onCreate()
         DynamicColors.applyToActivitiesIfAvailable(this)
         setupMonet()
+        preloadSettings()
+    }
+
+    /**
+     *  Opens the (encrypted) settings in the background so the first synchronous [getSync]
+     *  call from UI/service code doesn't block the main thread on the file/crypto init,
+     *  which for EncryptedSharedPreferences can take long enough to risk an ANR.
+     */
+    private fun preloadSettings() {
+        Thread({
+            try {
+                get<EncryptedSettingsRepository>().externalAccessToken.existsSync()
+                get<SettingsRepository>().hasSeenSetup.existsSync()
+            } catch (e: Exception) {
+                //Never let warm-up take the app down - reads will retry on demand
+            }
+        }, "settings-preload").start()
     }
 
     private fun createMarkwon(): Markwon {

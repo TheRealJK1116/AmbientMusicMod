@@ -28,11 +28,13 @@ import com.kieronquinn.app.ambientmusicmod.providers.AmbientMusicModWidgetMinima
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository.RecognitionState
 import com.kieronquinn.app.ambientmusicmod.repositories.RemoteSettingsRepository.SettingsState
 import com.kieronquinn.app.ambientmusicmod.service.AmbientMusicModForegroundService
+import com.kieronquinn.app.ambientmusicmod.utils.extensions.applySecurity
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.autoClearAfterBy
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.broadcastReceiverAsFlow
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.dip
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.ellipsizeToSize
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.firstNotNull
+import com.kieronquinn.app.ambientmusicmod.utils.extensions.hasValidSecurityTag
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.wallpaperSupportsDarkText
 import com.kieronquinn.app.pixelambientmusic.model.RecognitionMetadata
 import com.kieronquinn.app.pixelambientmusic.model.RecognitionSource
@@ -41,6 +43,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -145,15 +148,20 @@ class WidgetRepositoryImpl(
     private val clickNnfpIntent = PendingIntent.getBroadcast(
         context,
         1001,
-        Intent(INTENT_ACTION_REQUEST_RECOGNITION).apply { `package` = BuildConfig.APPLICATION_ID },
+        Intent(INTENT_ACTION_REQUEST_RECOGNITION).apply {
+            `package` = BuildConfig.APPLICATION_ID
+            applySecurity(context)
+        },
         PendingIntent.FLAG_IMMUTABLE
     )
 
     private val clickOnDemandIntent = PendingIntent.getBroadcast(
         context,
         1002,
-        Intent(INTENT_ACTION_REQUEST_ON_DEMAND_RECOGNITION)
-            .apply { `package` = BuildConfig.APPLICATION_ID },
+        Intent(INTENT_ACTION_REQUEST_ON_DEMAND_RECOGNITION).apply {
+            `package` = BuildConfig.APPLICATION_ID
+            applySecurity(context)
+        },
         PendingIntent.FLAG_IMMUTABLE
     )
 
@@ -166,9 +174,16 @@ class WidgetRepositoryImpl(
         PendingIntent.FLAG_IMMUTABLE
     )
 
-    private val nnfpClicked = context.broadcastReceiverAsFlow(INTENT_ACTION_REQUEST_RECOGNITION)
-    private val onDemandClicked =
-        context.broadcastReceiverAsFlow(INTENT_ACTION_REQUEST_ON_DEMAND_RECOGNITION)
+    private val nnfpClicked = context.broadcastReceiverAsFlow(
+        INTENT_ACTION_REQUEST_RECOGNITION, exported = false
+    ).filter {
+        it.hasValidSecurityTag()
+    }
+    private val onDemandClicked = context.broadcastReceiverAsFlow(
+        INTENT_ACTION_REQUEST_ON_DEMAND_RECOGNITION, exported = false
+    ).filter {
+        it.hasValidSecurityTag()
+    }
     private val shadow = settings.lockscreenOverlayShadowEnabled.asFlow()
 
     private val widgets = widgetChanged.map {

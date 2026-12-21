@@ -20,21 +20,24 @@ def version = 240
 
 def getKeystoreProperties() {
     def properties = new Properties()
-    properties.setProperty("keyAlias", "")
-    properties.setProperty("keyPassword", "")
-    properties.setProperty("storeFile", "")
-    properties.setProperty("storePassword", "")
     try {
         def propertiesFile = rootProject.file("local.properties")
         if (propertiesFile.exists()) {
             properties.load(new FileInputStream(propertiesFile))
         }
     } catch (Exception ignored) {
-        properties = null
         println "Unable to read keystore"
     }
     return properties
 }
+
+// Only configure signing when a real keystore is present, so fresh checkouts without
+// local.properties still build (previously this failed with a cryptic signing error,
+// or a configuration-time NPE if the file existed but lacked storeFile)
+def keystoreProperties = getKeystoreProperties()
+def keystoreStoreFilePath = keystoreProperties.getProperty("storeFile")
+def hasValidKeystore = keystoreStoreFilePath != null && !keystoreStoreFilePath.trim().isEmpty() &&
+        file(keystoreStoreFilePath).exists()
 
 android {
     compileSdk 35
@@ -55,12 +58,11 @@ android {
 
     signingConfigs {
         release {
-            def keystore = getKeystoreProperties()
-            if (keystore != null) {
-                storeFile file(keystore.getProperty("storeFile"))
-                storePassword keystore.getProperty("storePassword")
-                keyAlias keystore.getProperty("keyAlias")
-                keyPassword keystore.getProperty("keyPassword")
+            if (hasValidKeystore) {
+                storeFile file(keystoreStoreFilePath)
+                storePassword keystoreProperties.getProperty("storePassword")
+                keyAlias keystoreProperties.getProperty("keyAlias")
+                keyPassword keystoreProperties.getProperty("keyPassword")
             }
         }
     }
@@ -68,13 +70,17 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            if (hasValidKeystore) {
+                signingConfig signingConfigs.release
+            }
             manifestPlaceholders = [usesCleartextTraffic:"false"]
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            if (hasValidKeystore) {
+                signingConfig signingConfigs.release
+            }
             manifestPlaceholders = [usesCleartextTraffic:"true"]
         }
     }
@@ -93,13 +99,10 @@ android {
 }
 
 protobuf {
+    //Match the protobuf-javalite runtime version used by the app (3.25.2); the separate
+    //protoc-gen-javalite plugin is no longer needed, the built-in 'lite' option is used
     protoc {
-        artifact = "com.google.protobuf:protoc:3.19.2"
-    }
-    plugins {
-        javalite {
-            artifact = 'com.google.protobuf:protoc-gen-javalite:3.0.0'
-        }
+        artifact = "com.google.protobuf:protoc:3.25.2"
     }
     generateProtoTasks {
         all().each { task ->
