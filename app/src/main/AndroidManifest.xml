@@ -91,7 +91,14 @@
         </receiver>
 
         <service android:name=".service.AmbientMusicModForegroundService"
-            android:foregroundServiceType="specialUse" />
+            android:foregroundServiceType="specialUse">
+            <!-- Android 14+ Play policy: describes why the specialUse type is required.
+                 The service performs continuous background music recognition while the
+                 screen is off or the app is not in use. -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Continuous background music recognition while the screen is off or the app is not in use" />
+        </service>
 
         <service
             android:name=".service.QuickSettingTileService"

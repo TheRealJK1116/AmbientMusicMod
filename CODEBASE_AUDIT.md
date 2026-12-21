@@ -4,7 +4,7 @@
 **Date:** 2026-12-21
 **Scope:** all 4 modules — `app`, `astrea`, `systemstubs`, `ondemandoverlay`
 
-> **Status update:** Phases 1–3 of §7 have been implemented on this branch —
+> **Status update:** Phases 1–4 of §7 have been implemented on this branch —
 > **Phase 1:** B1 (receiver export flags + non-throwing `hasValidSecurityTag()` + widget-flow
 > verification), B2 (`firstNotNull()` + missing `return@callbackFlow`), B5 (token persisted on
 > first access), B6/B7/B8 (null/return guards), and the `app/release/` build artifacts removed
@@ -24,7 +24,15 @@
 > §4): jetifier + jitpack dep refresh (jitpack.io unreachable to verify), security-crypto
 > replacement (no newer release exists), kapt→KSP, astrea protoc (must not exceed gRPC's
 > transitive protobuf runtime).
-> Phase 4 remains outstanding.
+> **Phase 4:** unit test suite added under `app/src/test` (update-state machine, backup
+> version gate + Gson mapping, external-access token check, enum fallback,
+> `randomSecureString`) — backed by small testability extractions with no behaviour change;
+> GitHub Actions CI (`.github/workflows/ci.yml` — JDK 17, wrapper validation,
+> `assembleDebug` + `test` as the gate, lint informational); FGS
+> `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` property added; `RecognitionModalActivity` export
+> reviewed (kept — shortcut dispatch requires it); dead `sharedList`/string-list converter
+> code removed (I7).
+> **All planned remediation phases (§7) are now implemented.**
 
 ---
 
@@ -50,7 +58,8 @@ Instead the following was performed:
 
 **Recommended follow-up in a proper environment:** `./gradlew lint assembleDebug test` plus
 `ktlint`/`detekt` — several classes of findings (deprecation lint, unused resources) can only be
-fully enumerated with the Android toolchain.
+fully enumerated with the Android toolchain. (The Gradle build/test/lint part is now automated
+by `.github/workflows/ci.yml`, added in Phase 4; ktlint/detekt still need a baseline.)
 
 ---
 
@@ -181,7 +190,7 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
 | Widget `PendingIntent`s | ✅ `FLAG_IMMUTABLE` + explicit `package` (no mutability issues anywhere) |
 | APK update flow | ✅ downloads from `api.github.com` over TLS; install goes through the package installer (OS verifies signatures). ⚠️ no explicit AMM-side signature pinning; acceptable given the installer check, but a pin against the installed AMM signature would match the readme's "signatures must match" claim |
 | `ExternalAccessReceiver` (exported by design) | ⚠️ gated by settings + optional token; token compare is non-constant-time (theoretical); default-off ✅ |
-| `RecognitionModalActivity` `exported="true"` + MAIN filter | ⚠️ any app can launch this modal. Review whether `exported="false"` suffices (all known launches are in-app/explicit) |
+| `RecognitionModalActivity` `exported="true"` + MAIN filter | ✅ reviewed in Phase 4 — **kept exported**: it is the target of the app shortcut (`shortcuts.xml`, dispatched by the launcher from another UID, which requires an exported target) and the bare MAIN filter suggests a deliberate external entry point; in-app references are explicit. Any app can still *start* it, but it only hosts the recognition UI — actions behind it are gated elsewhere (token/FGS) |
 | FGS `specialUse` | ⚠️ missing `android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE` `<property>` (Play policy, not a crash) |
 | `HiddenApiBypass.addHiddenApiExemptions("")` | ⚠️ exempts *all* hidden APIs — required for the Shizuku/root design; note for Play distribution policy |
 | `ExternalAccessRepository` / `ApiRepository` / `ShizukuServiceRepository` `MainScope()` | never cancelled (singletons — OK), but exceptions inside `scope.launch` are uncaught → prefer a supervised scope + handler |
@@ -241,7 +250,9 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
 9. **ondemandoverlay:** `module.prop` says version 1.1 / versionCode 11 while the Gradle APK is
    `1.0` / `1` (cosmetic mismatch); `customize.sh` has an unreachable `abortexit` after `abort`.
 10. **Zero tests:** `testImplementation junit` is declared but there are **no test sources at
-    all** in any module.
+    all** in any module. **✅ Fixed in Phase 4:** five JUnit4 test classes under
+    `app/src/test` (update-state machine, backup version gate, token check, enum fallback,
+    secure random) — see §7 item 12.
 
 ---
 
@@ -293,6 +304,8 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
   signing manifests or verifying SHA-256 of shard files before applying.
 - **I7** — `stringListTypeReverseConverter` trims only the single-element path, not
   comma-split elements (latent inconsistency if `sharedList` is ever used).
+  **✅ Resolved in Phase 4:** `sharedList` and both converters had no references anywhere
+  in the repo and were removed as dead code.
 - **I8** — FGS start path: `AmbientMusicModForegroundService.start()` uses `startService()`
   (relies on BOOT_COMPLETED temp-whitelist from `BootReceiver`); `startForegroundService()`
   would be more robust for any future background caller.
@@ -327,13 +340,23 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
     alternatives offline; `security-crypto` has no newer release (replacement is a design +
     compile task, candidate for Phase 4 alongside tests).
 
-**Phase 4 — process**
-12. Add unit tests for the pure logic (settings converters, update-state machine, backup
-    version gate, token verify) — currently zero coverage.
-13. CI: `./gradlew lint assembleDebug test` + ktlint/detekt; run on a real device/emulator for
-    the Shizuku paths (cannot be validated statically).
-14. Security pass on `RecognitionModalActivity` export flag and the FGS special-use subtype
-    property before any Play Store distribution attempt.
+**Phase 4 — process ✅ done**
+12. ~~Add unit tests for the pure logic~~ done — five JUnit4 test classes in `app/src/test`
+    covering the update-state machine, backup version gate (+ Gson `version` mapping),
+    external-access token check, enum fallback (B9), and `randomSecureString`. The logic was
+    extracted into pure top-level functions for this (no behaviour change). Android-only
+    readers (e.g. `sharedColor`, which needs `android.graphics.Color`) would need Robolectric
+    to cover — deferred with the kapt/KSP work.
+13. CI: `.github/workflows/ci.yml` added — JDK 17, Gradle wrapper validation,
+    `./gradlew assembleDebug test` as the blocking gate, `lintDebug` as an informational job
+    until a lint baseline exists (deliberately `continue-on-error` so legacy findings don't
+    block merges on day one). ktlint/detekt deferred for the same baseline reason; Shizuku
+    paths still require a real device/emulator and remain manual.
+14. Security pass: **FGS** — `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` property added to the
+    `specialUse` service declaration with a plain-language justification (Android 14+ Play
+    policy). **`RecognitionModalActivity`** — reviewed and kept `exported="true"`: it is the
+    app-shortcut target (launcher dispatch from another UID requires an exported target),
+    and in-app references are explicit; flipping it would break shortcuts (see §3).
 
 ---
 
