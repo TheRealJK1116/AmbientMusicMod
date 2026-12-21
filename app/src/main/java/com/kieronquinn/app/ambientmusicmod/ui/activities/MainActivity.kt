@@ -1,10 +1,13 @@
 package com.kieronquinn.app.ambientmusicmod.ui.activities
 
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.work.WorkManager
+import com.kieronquinn.app.ambientmusicmod.PACKAGE_NAME_PAM
 import com.kieronquinn.app.ambientmusicmod.R
 import com.kieronquinn.app.ambientmusicmod.repositories.JobsRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.SettingsRepository
@@ -45,6 +48,12 @@ class MainActivity: MonetCompatActivity() {
         whenCreated {
             monet.awaitMonetReady()
             setContentView(R.layout.activity_main)
+            if (savedInstanceState == null && packageManager.checkSignatures(
+                    packageName, PACKAGE_NAME_PAM
+                ) == PackageManager.SIGNATURE_NO_MATCH) {
+                Toast.makeText(this@MainActivity, R.string.now_playing_signature_mismatch,
+                    Toast.LENGTH_LONG).show()
+            }
             queueWork()
         }
     }

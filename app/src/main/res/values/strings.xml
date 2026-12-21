@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Ambient Music Mod</string>
+    <string name="now_playing_signature_mismatch">Recognition requires Now Playing signed with the same key as this app.</string>
 
     <string name="permission_label">Access Ambient Music Mod</string>
 

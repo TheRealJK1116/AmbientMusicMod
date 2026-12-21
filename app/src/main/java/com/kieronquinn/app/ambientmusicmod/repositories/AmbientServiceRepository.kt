@@ -76,13 +76,17 @@ class AmbientServiceRepositoryImpl(
                 }
             }
             serviceConnection = connection
-            val bound = context.bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
+            val bound = try {
+                context.bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
+            } catch (_: SecurityException) {
+                // PAM's signature permission rejects builds signed with a different key.
+                false
+            }
             if(!bound) {
-                //No matching service (PAM missing or disabled): fail fast rather than
-                //leave the caller suspended while holding serviceLock forever
-                resumed = true
-                serviceConnection = null
+                // Android can register the connection even when the bind fails.
+                unbindExisting()
                 continuation.resume(null)
+                return@suspendCancellableCoroutineWithTimeout
             }
             continuation.invokeOnCancellation {
                 //Timed out waiting for the connection - unbind so it cannot leak. A late
