@@ -7,6 +7,7 @@ import android.app.IApplicationThread
 import android.app.IServiceConnection
 import android.content.*
 import android.content.Context.RECEIVER_EXPORTED
+import android.content.Context.RECEIVER_NOT_EXPORTED
 import android.content.pm.LauncherApps
 import android.content.res.Configuration
 import android.database.ContentObserver
@@ -80,14 +81,21 @@ fun Context.getAccessibilityIntent(accessibilityService: Class<out Accessibility
     }
 }
 
-fun Context.broadcastReceiverAsFlow(vararg actions: String) = callbackFlow {
+/**
+ *  Registers a receiver for the given [actions] and exposes them as a flow.
+ *
+ *  [exported] should be false for app-private actions so that only this app (and, before
+ *  API 33 where the flag does not exist, callers that pass verification) can trigger them.
+ *  System broadcasts (eg. ACTION_SCREEN_ON) keep the default of true.
+ */
+fun Context.broadcastReceiverAsFlow(vararg actions: String, exported: Boolean = true) = callbackFlow {
     val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             trySend(intent)
         }
     }
     actions.forEach {
-        registerReceiverCompat(receiver, IntentFilter(it))
+        registerReceiverCompat(receiver, IntentFilter(it), exported)
     }
     awaitClose {
         unregisterReceiver(receiver)
@@ -95,10 +103,11 @@ fun Context.broadcastReceiverAsFlow(vararg actions: String) = callbackFlow {
 }
 
 @SuppressLint("UnspecifiedRegisterReceiverFlag")
-fun Context.registerReceiverCompat(receiver: BroadcastReceiver, intentFilter: IntentFilter) {
+fun Context.registerReceiverCompat(receiver: BroadcastReceiver, intentFilter: IntentFilter, exported: Boolean = true) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        registerReceiver(receiver, intentFilter, RECEIVER_EXPORTED)
+        registerReceiver(receiver, intentFilter, if(exported) RECEIVER_EXPORTED else RECEIVER_NOT_EXPORTED)
     }else{
+        //RECEIVER_NOT_EXPORTED does not exist before API 33; callers must verify intents instead
         registerReceiver(receiver, intentFilter)
     }
 }

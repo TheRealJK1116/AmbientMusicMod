@@ -10,6 +10,7 @@ import com.google.audio.ambientmusic.HistoryData
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository.RecognitionState
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository.RecognitionState.ErrorReason
 import com.kieronquinn.app.ambientmusicmod.repositories.RemoteSettingsRepository.SettingsState
+import com.kieronquinn.app.ambientmusicmod.utils.extensions.firstNotNull
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.safeQuery
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.safeRegisterContentObserver
 import com.kieronquinn.app.pixelambientmusic.IRecognitionCallback
@@ -22,7 +23,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -96,10 +96,13 @@ class RecognitionRepositoryImpl(
                 return@callbackFlow
             }
         }
-        val settings = remoteSettings.getRemoteSettings().first()
+        //Wait for a real state rather than the initial null emission, then bail out properly:
+        //without the return, recognition would still be requested after the flow is closed
+        val settings = remoteSettings.getRemoteSettings().firstNotNull()
         if(settings !is SettingsState.Available || !settings.mainEnabled){
             trySend(RecognitionState.Error(ErrorReason.DISABLED))
             close()
+            return@callbackFlow
         }
         var hasStarted = false
         async {

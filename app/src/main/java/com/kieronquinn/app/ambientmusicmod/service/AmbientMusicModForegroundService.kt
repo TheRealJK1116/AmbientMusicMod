@@ -48,7 +48,7 @@ import com.kieronquinn.app.ambientmusicmod.utils.extensions.dismissKeyguard
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.ellipsizeToSize
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.firstNotNull
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.startForeground
-import com.kieronquinn.app.ambientmusicmod.utils.extensions.verifySecurity
+import com.kieronquinn.app.ambientmusicmod.utils.extensions.hasValidSecurityTag
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.whenCreated
 import com.kieronquinn.app.pixelambientmusic.model.RecognitionFailure
 import com.kieronquinn.app.pixelambientmusic.model.RecognitionFailureReason
@@ -63,9 +63,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
@@ -191,8 +191,8 @@ class AmbientMusicModForegroundService: LifecycleService() {
             it.onDemandEnabled && it.bannerMessage is BannerMessage.GoogleAppInvalid
         }.drop(1)
 
-    private val retryActionClicked = broadcastReceiverAsFlow(ACTION_RECOGNITION_RETRY).map {
-        it.verifySecurity()
+    private val retryActionClicked = broadcastReceiverAsFlow(ACTION_RECOGNITION_RETRY, exported = false).filter {
+        it.hasValidSecurityTag()
     }
 
     private val screenOnTrigger = combine(

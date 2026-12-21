@@ -72,9 +72,11 @@ class ApiRepositoryImpl(private val context: Context) : ApiRepository {
         } catch (e: PackageManager.NameNotFoundException) {
             return null
         }
-        return info.metaData.getInt(API_VERSION_TAG).also {
-            remoteApiVersion = it
-        }
+        //metaData is null if PAM is installed without the API version tag (partial update,
+        //stripped build) - don't cache a failure so a later valid install is picked up
+        val apiVersion = info.metaData?.getInt(API_VERSION_TAG) ?: return null
+        remoteApiVersion = apiVersion
+        return apiVersion
     }
 
     private fun setupPackageListener() = scope.launch {

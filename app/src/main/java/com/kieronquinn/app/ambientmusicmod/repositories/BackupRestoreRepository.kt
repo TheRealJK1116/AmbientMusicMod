@@ -242,6 +242,7 @@ class BackupRestoreRepositoryImpl(
         val file = createDocumentFile(uri)
         if(file == null || !file.canRead()) {
             emit(RestoreState.RestoreComplete(RestoreResult.FAILED_TO_OPEN))
+            return@flow
         }
         val backup = gson.contentProviderBackedReader(uri) {
             try {
