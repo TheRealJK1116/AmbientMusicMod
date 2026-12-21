@@ -179,9 +179,17 @@ abstract class BaseSettingsRepositoryImpl: BaseSettingsRepository {
     })
 
     private fun sharedColor(key: String, unusedDefault: Int) = ReadWriteProperty({
-        val rawColor = sharedPreferences.getString(key, "") ?: ""
+        val rawColor = try {
+            sharedPreferences.getString(key, "") ?: ""
+        }catch (e: ClassCastException){
+            "" //Wrong stored type - treat as unset
+        }
         if(rawColor.isEmpty()) Integer.MAX_VALUE
-        else Color.parseColor(rawColor)
+        else try {
+            Color.parseColor(rawColor)
+        }catch (e: IllegalArgumentException){
+            Integer.MAX_VALUE //Corrupt value - treat as unset rather than crash
+        }
     }, {
         sharedPreferences.edit().putString(key, it.toHexString()).commit()
     })
@@ -304,15 +312,21 @@ abstract class BaseSettingsRepositoryImpl: BaseSettingsRepository {
 
     inline fun <reified T : Enum<T>> sharedEnum(
         key: String,
-        default: Enum<T>
+        default: T
     ): ReadWriteProperty<Any?, T> {
         return object : ReadWriteProperty<Any?, T> {
 
             override operator fun getValue(thisRef: Any?, property: KProperty<*>): T {
-                return java.lang.Enum.valueOf(
-                    T::class.java,
-                    sharedPreferences.getString(key, default.name)
-                )
+                return try {
+                    java.lang.Enum.valueOf(
+                        T::class.java,
+                        sharedPreferences.getString(key, default.name)
+                    )
+                }catch (e: Exception){
+                    //Type mismatch or a constant that no longer exists (renamed/removed
+                    //enum value after an upgrade or downgrade) - fall back to the default
+                    default
+                }
             }
 
             override operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {

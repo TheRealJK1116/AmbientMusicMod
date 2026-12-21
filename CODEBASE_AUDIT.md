@@ -4,11 +4,20 @@
 **Date:** 2026-12-21
 **Scope:** all 4 modules — `app`, `astrea`, `systemstubs`, `ondemandoverlay`
 
-> **Status update:** Phase 1 of §7 has been implemented on this branch —
-> B1 (receiver export flags + non-throwing `hasValidSecurityTag()` + widget-flow verification),
-> B2 (`firstNotNull()` + missing `return@callbackFlow`), B5 (token persisted on first access),
-> B6/B7/B8 (null/return guards), and the `app/release/` build artifacts removed + ignored.
-> Phase 2–4 remain outstanding.
+> **Status update:** Phases 1 and 2 of §7 have been implemented on this branch —
+> **Phase 1:** B1 (receiver export flags + non-throwing `hasValidSecurityTag()` + widget-flow
+> verification), B2 (`firstNotNull()` + missing `return@callbackFlow`), B5 (token persisted on
+> first access), B6/B7/B8 (null/return guards), and the `app/release/` build artifacts removed
+> + ignored.
+> **Phase 2:** B3 (`AmbientServiceRepository` now uses a 2.5 s connect timeout, fails fast when
+> `bindService` returns false, and unbinds stale connections instead of leaking them),
+> B4 (`BedtimeWorker`/`UpdateWorker`/`PeriodicBackupWorker` converted to `CoroutineWorker` —
+> work is awaited and reported to WorkManager instead of fire-and-forget `GlobalScope`),
+> B9 (`sharedEnum`/`sharedColor` fall back to defaults on corrupt/stale values),
+> I1 (`getServiceDispatcher` reflects on the receiver, not a static global),
+> I2 (settings preloaded off the main thread at app start), I3 (`hasStarted` is now an
+> `AtomicBoolean`).
+> Phase 3–4 remain outstanding.
 
 ---
 

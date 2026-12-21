@@ -146,14 +146,14 @@ fun Context.getServiceDispatcher(
             ServiceConnection::class.java,
             Handler::class.java,
             Long::class.java
-        ).invoke(context, serviceConnection, mainThreadHandler, flags.toLong())
+        ).invoke(this, serviceConnection, mainThreadHandler, flags.toLong())
     }else{
         Context::class.java.getMethod(
             "getServiceDispatcher",
             ServiceConnection::class.java,
             Handler::class.java,
             Integer.TYPE
-        ).invoke(context, serviceConnection, mainThreadHandler, flags)
+        ).invoke(this, serviceConnection, mainThreadHandler, flags)
     } as IServiceConnection
 }
 

@@ -7,11 +7,11 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.RemoteException
 import com.kieronquinn.app.ambientmusicmod.PACKAGE_NAME_PAM
+import com.kieronquinn.app.ambientmusicmod.utils.extensions.suspendCancellableCoroutineWithTimeout
 import com.kieronquinn.app.pixelambientmusic.IRecognitionService
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 interface AmbientServiceRepository {
 
@@ -22,6 +22,12 @@ interface AmbientServiceRepository {
 class AmbientServiceRepositoryImpl(
     private val context: Context
 ): AmbientServiceRepository {
+
+    companion object {
+        //Same timeout as RootMusicRecognitionManager - long enough for a warm bind, short
+        //enough that callers fall back to their error paths instead of hanging forever
+        private const val SERVICE_CONNECT_TIMEOUT = 2500L
+    }
 
     private var service: IRecognitionService? = null
     private var serviceConnection: ServiceConnection? = null
@@ -39,25 +45,70 @@ class AmbientServiceRepositoryImpl(
             if(!it.safePing()) return@let
             return@withLock it
         }
-        suspendCoroutine {
-            var hasResumed = false
-            val serviceConnection = object: ServiceConnection {
+        //Stale or never-established connection: drop it before rebinding so connections
+        //cannot stack up when the service is missing or repeatedly fails its ping
+        unbindExisting()
+        suspendCancellableCoroutineWithTimeout<IRecognitionService?>(
+            SERVICE_CONNECT_TIMEOUT
+        ) { continuation ->
+            var resumed = false
+            var cancelled = false
+            val connection = object: ServiceConnection {
                 override fun onServiceConnected(component: ComponentName, binder: IBinder) {
+                    //Ignore delivery after a timeout (we have already unbound), but always
+                    //refresh the cached binder so an automatic reconnect after a
+                    //disconnect is picked up by the next ping
+                    if(cancelled) return
+                    val connected = IRecognitionService.Stub.asInterface(binder)
+                    service = connected
                     serviceConnection = this
-                    val service = IRecognitionService.Stub.asInterface(binder)
-                    this@AmbientServiceRepositoryImpl.service = service
-                    if(!hasResumed) {
-                        hasResumed = true
-                        it.resume(service)
-                    }
+                    if(resumed) return
+                    resumed = true
+                    continuation.resume(connected)
                 }
 
                 override fun onServiceDisconnected(component: ComponentName) {
-                    serviceConnection = null
-                    service = null
+                    //Keep the connection registered: it can auto-reconnect, and otherwise
+                    //is unbound on the next call so bindings cannot stack up
+                    if(serviceConnection === this) {
+                        service = null
+                    }
                 }
             }
-            context.bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE)
+            serviceConnection = connection
+            val bound = context.bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
+            if(!bound) {
+                //No matching service (PAM missing or disabled): fail fast rather than
+                //leave the caller suspended while holding serviceLock forever
+                resumed = true
+                serviceConnection = null
+                continuation.resume(null)
+            }
+            continuation.invokeOnCancellation {
+                //Timed out waiting for the connection - unbind so it cannot leak. A late
+                //onServiceConnected is ignored via the cancelled flag; if it races through
+                //the resulting binder still pings or fails normally on the next call.
+                cancelled = true
+                if(serviceConnection === connection) {
+                    serviceConnection = null
+                }
+                unbindQuietly(connection)
+            }
+        }
+    }
+
+    private fun unbindExisting() {
+        serviceConnection?.let {
+            unbindQuietly(it)
+        }
+        serviceConnection = null
+    }
+
+    private fun unbindQuietly(connection: ServiceConnection) {
+        try {
+            context.unbindService(connection)
+        } catch (e: IllegalArgumentException) {
+            //Never bound, already unbound, or already disconnected
         }
     }
 
