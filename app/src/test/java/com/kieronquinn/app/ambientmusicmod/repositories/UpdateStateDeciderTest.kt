@@ -6,12 +6,6 @@ import com.kieronquinn.app.ambientmusicmod.repositories.UpdatesRepository.Update
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * Tests for the update state machine ([decideUpdateState]).
- *
- * Note: the current contract treats *any* tag difference as an update, including a
- * lower remote tag (known issue I5 in CODEBASE_AUDIT.md — documented, not fixed here).
- */
 class UpdateStateDeciderTest {
 
     private val gson = Gson()
@@ -27,7 +21,30 @@ class UpdateStateDeciderTest {
     }
 
     @Test
-    fun differentRemoteTagReportsUpdateAvailable() {
+    fun olderAndEquivalentTagsNeverPromptForAnUpdate() {
+        for (tag in listOf("2.4", "v2.4.0", "2.3.99", "v2.4.1", "2.4.1.0")) {
+            assertEquals(tag, UpdateState.UpToDate("2.4.1", 241L),
+                decideUpdateState("2.4.1", 241L, release(tag)))
+        }
+    }
+
+    @Test
+    fun comparesComponentsNumericallyAndPreservesOriginalTag() {
+        val remote = release("v2.10")
+        assertEquals(UpdateState.UpdateAvailable("2.9.9", 299L, "v2.10", remote),
+            decideUpdateState("2.9.9", 299L, remote))
+    }
+
+    @Test
+    fun unrecognizedTagsDoNotTriggerUpdates() {
+        for (tag in listOf("latest", "v2.5-beta", "2..5", "")) {
+            assertEquals(tag, UpdateState.FailedToFetchUpdate,
+                decideUpdateState("2.4.1", 241L, release(tag)))
+        }
+    }
+
+    @Test
+    fun newerRemoteTagReportsUpdateAvailable() {
         val remote = release("1.2.4")
         val state = decideUpdateState("1.2.3", 123L, remote)
         assertEquals(

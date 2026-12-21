@@ -297,8 +297,8 @@ An empty-path URI throws `IndexOutOfBoundsException` across binder. Guard with
 - **I4** — 7 `GlobalScope` sites: `DeviceConfigRepository.sendInitial/setupChange`,
   `RecognitionRepository` awaitClose cleanup (defensible), `LockScreenPositionFragment.onPause`
   (unhandled exceptions → crash; use `lifecycleScope`/process scope), and the workers (B4).
-- **I5** — `UpdatesRepository.getRelease()` compares only tag strings (`!=`), so a *lower*
-  remote tag counts as an "update"; prereleases from GitHub are treated as stable.
+- **I5** — Downgrade prompts fixed: only numerically newer tags trigger an update.
+  GitHub's prerelease flag is still not checked for numeric tags.
 - **I6** — `ShardsRepository`/`ShardsRepository` manifest + shard downloads have no
   integrity hash verification (TLS only). Manifest JSON has no checksum field — consider
   signing manifests or verifying SHA-256 of shard files before applying.

@@ -58,37 +58,39 @@ interface UpdatesRepository {
 
 }
 
-/**
- * Pure decision logic for the update state machine, extracted for unit testing.
- * Note: any difference in the remote tag counts as an update, including a lower
- * remote tag (known issue I5 — documented, not yet fixed).
- */
+private fun String.versionParts(): List<Int>? = trim().removePrefix("v").split('.').map {
+    if (it.any { c -> c !in '0'..'9' }) return null
+    it.toIntOrNull() ?: return null
+}
+
+// Compare the first differing component, treating missing components as zero (2.4 == 2.4.0).
+private fun isNewerVersion(remote: List<Int>, local: List<Int>): Boolean {
+    for (i in 0 until maxOf(remote.size, local.size)) {
+        val candidate = remote.getOrElse(i) { 0 }
+        val installed = local.getOrElse(i) { 0 }
+        if (candidate != installed) return candidate > installed
+    }
+    return false
+}
+
 internal fun decideUpdateState(
     localVersion: String?,
     localVersionCode: Long?,
     remoteRelease: GitHubRelease?
 ): UpdateState {
     val remoteVersion = remoteRelease?.tag
-    return when {
-        localVersion != null && localVersionCode != null && remoteRelease != null &&
-                remoteVersion != null && remoteVersion != localVersion -> {
-            UpdateState.UpdateAvailable(
-                localVersion,
-                localVersionCode,
-                remoteVersion,
-                remoteRelease
-            )
-        }
-        localVersion == null && remoteRelease !=  null && remoteVersion != null -> {
-            UpdateState.NotInstalled(remoteVersion, remoteRelease)
-        }
-        localVersion != null && localVersionCode != null && remoteVersion != null -> {
-            UpdateState.UpToDate(localVersion, localVersionCode)
-        }
-        remoteVersion == null && localVersion != null -> {
-            UpdateState.FailedToFetchUpdate
-        }
-        else -> UpdateState.FailedToFetchInitial
+    val remote = remoteVersion?.versionParts() ?: return if (localVersion == null) {
+        UpdateState.FailedToFetchInitial
+    } else {
+        UpdateState.FailedToFetchUpdate
+    }
+    if (localVersion == null) return UpdateState.NotInstalled(remoteVersion, remoteRelease)
+    if (localVersionCode == null) return UpdateState.FailedToFetchInitial
+    val local = localVersion.versionParts() ?: return UpdateState.FailedToFetchUpdate
+    return if (isNewerVersion(remote, local)) {
+        UpdateState.UpdateAvailable(localVersion, localVersionCode, remoteVersion, remoteRelease)
+    } else {
+        UpdateState.UpToDate(localVersion, localVersionCode)
     }
 }
 
