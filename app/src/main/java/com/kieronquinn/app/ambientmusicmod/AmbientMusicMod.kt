@@ -35,9 +35,6 @@ import com.kieronquinn.app.ambientmusicmod.repositories.ExternalAccessRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.JobsRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepositoryImpl
-import com.kieronquinn.app.ambientmusicmod.repositories.JobsRepository
-import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepository
-import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepositoryImplImpl
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepositoryImpl
 import com.kieronquinn.app.ambientmusicmod.repositories.RemoteSettingsRepository
@@ -89,9 +86,6 @@ import com.kieronquinn.app.ambientmusicmod.ui.screens.lockscreen.textcolour.cust
 import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplaying.NowPlayingViewModel
 import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild.NowPlayingBuildViewModel
 import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild.NowPlayingBuildViewModelImpl
-import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplaying.NowPlayingViewModel
-import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild.NowPlayingBuildViewModel
-import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild.NowPlayingBuildViewModelImplImpl
 import com.kieronquinn.app.ambientmusicmod.ui.screens.ondemand.OnDemandViewModel
 import com.kieronquinn.app.ambientmusicmod.ui.screens.ondemand.OnDemandViewModelImpl
 import com.kieronquinn.app.ambientmusicmod.ui.screens.recognition.RecognitionViewModel

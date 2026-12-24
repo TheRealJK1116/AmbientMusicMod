@@ -20,7 +20,7 @@ excerpt="$(
     echo '---'
     grep -m1 -A12 'What went wrong' "$log" || true
     echo '---'
-    grep -m1 -A6 -B1 '^e: ' "$log" || true
+    grep -m40 '^e: ' "$log" || true
     echo '---'
     grep -m6 -E 'Execution failed for task|Could not resolve|FAILURE:' "$log" || true
     echo '--- tail of log (stack frames dropped) ---'
