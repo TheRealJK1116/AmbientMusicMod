@@ -2,11 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        protectionLevel was "signature" so only a Now Playing built with the same key as AMM
+        could bind these components. The on-device build feature signs Now Playing with either
+        a user-supplied keystore or a key AMM generates, neither of which matches AMM's own
+        cert, so the check is relaxed to "normal" - Now Playing still declares
+        uses-permission for it, and AMM re-verifies Now Playing's signer fingerprint on every
+        launch instead. See PR #3.
+    -->
     <permission
         android:name="com.kieronquinn.app.ambientmusicmod.ACCESS_SERVICE"
         android:icon="@drawable/ic_fab_recognise"
         android:label="@string/permission_label"
-        android:protectionLevel="signature" />
+        android:protectionLevel="normal" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

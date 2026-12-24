@@ -1,5 +1,7 @@
 package com.kieronquinn.app.ambientmusicmod;
 
+import android.os.ParcelFileDescriptor;
+
 import com.kieronquinn.app.ambientmusicmod.IRecognitionCallback;
 import com.kieronquinn.app.ambientmusicmod.IMicrophoneDisabledStateCallback;
 
@@ -53,6 +55,19 @@ interface IShellProxy {
 
     //Expedites a list of job IDs to run now, forcibly ignoring constraints if specified
     oneway void expediteJobs(in int[] jobs, boolean force) = 22;
+
+    //Runs a command with shell privileges (required to execute binaries staged outside the
+    //app's data directory, which Android 10+ refuses to exec) and returns a pipe carrying its
+    //combined stdout+stderr. The stream ends with ShellExec.RESULT_MARKER + the exit code so
+    //the caller can tell a clean end-of-output apart from the service dying mid-build.
+    //[stdin] is optionally an open read-end handed to the child process, which is how files
+    //the app downloads get copied into the shell-writable staging directory.
+    ParcelFileDescriptor exec(
+        in String[] command,
+        in String[] environment,
+        String workingDirectory,
+        in ParcelFileDescriptor stdin
+    ) = 23;
 
     void destroy() = 16777114;
 

@@ -608,4 +608,50 @@
     <string name="quick_settings_tile_enabled">Enabled</string>
     <string name="quick_settings_tile_disabled">Disabled</string>
 
+    <!-- Now Playing build & install screen (PR #3) -->
+    <string name="now_playing_build_title">Now Playing</string>
+    <string name="now_playing_build_status_not_installed">Now Playing is not installed</string>
+    <string name="now_playing_build_status_update">A newer Now Playing release is available</string>
+    <string name="now_playing_build_status_mismatch">Now Playing does not match the version Ambient Music Mod installed</string>
+    <string name="now_playing_build_status_ok">Now Playing is installed and verified</string>
+    <string name="now_playing_build_status_unknown">Checking Now Playing…</string>
+    <string name="now_playing_build_action_release">Download prebuilt release</string>
+    <string name="now_playing_build_action_supplied">Build with my keystore</string>
+    <string name="now_playing_build_action_generated">Build with a generated key</string>
+    <string name="now_playing_build_action_release_content">Installs the published Now Playing APK. Use this if you installed Ambient Music Mod from a release.</string>
+    <string name="now_playing_build_action_supplied_content">Compiles Now Playing on this device and signs it with the keystore you built Ambient Music Mod with.</string>
+    <string name="now_playing_build_action_generated_content">Compiles Now Playing on this device and signs it with a key Ambient Music Mod generates and keeps. Signature matching is no longer required.</string>
+    <string name="now_playing_build_cancel">Cancel</string>
+    <string name="now_playing_build_retry">Try again</string>
+    <string name="now_playing_build_uninstall_retry">Uninstall &amp; retry</string>
+    <string name="now_playing_build_done">Now Playing installed and verified</string>
+    <string name="now_playing_build_log_heading">Build log</string>
+    <string name="now_playing_build_abi_warning">Native libraries are only bundled for arm64-v8a, so a build on this device may not run.</string>
+
+    <string name="now_playing_build_step_PRECHECK">Checking prerequisites</string>
+    <string name="now_playing_build_step_FETCH_SOURCE">Fetching source</string>
+    <string name="now_playing_build_step_FETCH_BUILD_INPUTS">Fetching build inputs</string>
+    <string name="now_playing_build_step_PROVISION_TOOLCHAIN">Provisioning toolchain</string>
+    <string name="now_playing_build_step_PREPARE_SIGNING_KEY">Preparing signing key</string>
+    <string name="now_playing_build_step_WRITE_CONFIG">Writing configuration</string>
+    <string name="now_playing_build_step_COMPILE">Compiling</string>
+    <string name="now_playing_build_step_INSTALL">Installing</string>
+    <string name="now_playing_build_step_VERIFY">Verifying</string>
+
+    <string name="now_playing_build_key_dialog_title">Keystore</string>
+    <string name="now_playing_build_key_dialog_alias">Key alias</string>
+    <string name="now_playing_build_key_dialog_store_password">Store password</string>
+    <string name="now_playing_build_key_dialog_key_password">Key password</string>
+    <string name="now_playing_build_key_dialog_remember">Remember this keystore on this device</string>
+    <string name="now_playing_build_key_dialog_confirm">Start build</string>
+    <string name="now_playing_build_uninstall_message">This removes Now Playing and everything in it, including your listening history and favourites. Ambient Music Mod will then rebuild it.</string>
+    <string name="now_playing_build_key_dialog_read_error">That file could not be read as a keystore.</string>
+
+
+    <!-- base.apk cannot be downloaded (APKMirror blocks automation), so the user supplies it -->
+    <string name="now_playing_build_base_apk_title">base.apk is needed</string>
+    <string name="now_playing_build_base_apk_message">Building Now Playing patches the original Android System Intelligence APK. It is not redistributed here, so download the pinned build from the link below and choose the file. Ambient Music Mod keeps it, so this is a one-time step.</string>
+    <string name="now_playing_build_base_apk_action">Choose file</string>
+    <string name="now_playing_build_base_apk_invalid">That file is not an APK. Ambient Music Mod needs the Android System Intelligence APK itself, not a saved page from the download site.</string>
+    <string name="now_playing_build_base_apk_hint">base.apk has not been supplied yet. A local build needs it once - you will be asked for it when you start.</string>
 </resources>

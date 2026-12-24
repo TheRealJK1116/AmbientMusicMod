@@ -21,6 +21,7 @@ import com.android.internal.policy.IKeyguardDismissCallback
 import com.android.internal.widget.ILockSettings
 import com.kieronquinn.app.ambientmusicmod.*
 import com.kieronquinn.app.ambientmusicmod.components.musicrecognition.RootMusicRecognitionManager
+import com.kieronquinn.app.ambientmusicmod.components.nowplaying.ShellExec
 import com.kieronquinn.app.ambientmusicmod.utils.context.ShellContext
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.*
 import dev.rikka.tools.refine.Refine
@@ -28,6 +29,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import rikka.shizuku.SystemServiceHelper
+import java.io.File
+import java.io.FileInputStream
 import java.util.*
 import java.util.concurrent.Executors
 import kotlin.system.exitProcess
@@ -463,6 +466,114 @@ class ShizukuService: IShellProxy.Stub() {
             }
             runCommand(command)
         }
+    }
+
+    /**
+     *  Runs [command] with shell/root privileges and returns a pipe carrying its combined
+     *  stdout+stderr.
+     *
+     *  This exists because Android 10+ refuses to exec() files inside an app's own data
+     *  directory, so the build pipeline stages its JDK and Gradle wrapper under
+     *  /data/local/tmp and runs them from here instead. The pipe is written by a background
+     *  thread and closed when the process exits, so the caller simply reads until EOF; the
+     *  final line is [ShellExec.RESULT_MARKER] followed by the exit code.
+     */
+    override fun exec(
+        command: Array<String>?,
+        environment: Array<String>?,
+        workingDirectory: String?,
+        stdin: ParcelFileDescriptor?
+    ): ParcelFileDescriptor? {
+        if (command.isNullOrEmpty()) {
+            throw IllegalArgumentException("No command specified")
+        }
+        val pipe = ParcelFileDescriptor.createPipe()
+        val readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        Thread {
+            val out = ParcelFileDescriptor.AutoCloseOutputStream(writeEnd)
+            var exitCode = -1
+            var error: String? = null
+            try {
+                val builder = ProcessBuilder(command.toList())
+                if (!environment.isNullOrEmpty()) {
+                    //ShellExec hands these over as "KEY=VALUE" entries, but ProcessBuilder
+                    //wants a map
+                    builder.environment().putAll(environment.associate { entry ->
+                        val separator = entry.indexOf('=')
+                        if (separator > 0) {
+                            entry.substring(0, separator) to entry.substring(separator + 1)
+                        } else {
+                            entry to ""
+                        }
+                    })
+                }
+                if (!workingDirectory.isNullOrEmpty()) {
+                    builder.directory(File(workingDirectory))
+                }
+                //Merge stderr into stdout so ordering is preserved in the log
+                builder.redirectErrorStream(true)
+                val process = builder.start()
+                val source = stdin
+                if (source != null) {
+                    //ProcessBuilder can only redirect stdin from a path, not from the pipe
+                    //the caller handed us, so pump the read-end into the child ourselves.
+                    //Closing the child's stdin once the source runs dry is what tells tools
+                    //like `cat` that there is no more input.
+                    val childStdin = process.outputStream
+                    Thread {
+                        try {
+                            FileInputStream(source.fileDescriptor).use { it.copyTo(childStdin) }
+                        } catch (e: Exception) {
+                            //Caller went away or the child exited first - closing below is
+                            //still the correct signal in both cases
+                        } finally {
+                            try {
+                                childStdin.close()
+                            } catch (e: Exception) {
+                                //No-op
+                            }
+                            try {
+                                source.close()
+                            } catch (e: Exception) {
+                                //No-op
+                            }
+                        }
+                    }.apply {
+                        isDaemon = true
+                        start()
+                    }
+                } else {
+                    try {
+                        process.outputStream.close()
+                    } catch (e: Exception) {
+                        //No-op
+                    }
+                }
+                process.inputStream.use { input ->
+                    input.copyTo(out)
+                }
+                exitCode = process.waitFor()
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } finally {
+                try {
+                    if (error != null) {
+                        out.write("error: $error\n".toByteArray(Charsets.UTF_8))
+                    }
+                    out.write("${ShellExec.RESULT_MARKER}$exitCode>>>\n".toByteArray(Charsets.UTF_8))
+                    out.flush()
+                } catch (e: Exception) {
+                    //Pipe already gone - the caller will see a bare EOF and report it
+                }
+                try {
+                    out.close()
+                } catch (e: Exception) {
+                    //No-op
+                }
+            }
+        }.start()
+        return readEnd
     }
 
     private fun grantRestrictedSettings() {

@@ -28,6 +28,7 @@ abstract class SettingsAdvancedViewModel: ViewModel() {
     abstract fun onEnableLoggingChanged(enabled: Boolean)
     abstract fun onExternalAccessClicked()
     abstract fun onPokeJobSchedulerClicked(context: Context)
+    abstract fun onNowPlayingBuildClicked()
 
     sealed class State {
         object Loading: State()
@@ -104,6 +105,14 @@ class SettingsAdvancedViewModelImpl(
     override fun onExternalAccessClicked() {
         viewModelScope.launch {
             navigation.navigate(SettingsAdvancedFragmentDirections.actionSettingsAdvancedFragmentToSettingsAdvancedExternalAccessFragment())
+        }
+    }
+
+    override fun onNowPlayingBuildClicked() {
+        viewModelScope.launch {
+            navigation.navigate(
+                SettingsAdvancedFragmentDirections.actionSettingsAdvancedFragmentToNowPlayingBuildFragment()
+            )
         }
     }
 

@@ -100,6 +100,9 @@
         <action
             android:id="@+id/action_settingsAdvancedFragment_to_settingsAdvancedExternalAccessFragment"
             app:destination="@id/settingsAdvancedExternalAccessFragment" />
+        <action
+            android:id="@+id/action_settingsAdvancedFragment_to_nowPlayingBuildFragment"
+            app:destination="@id/nowPlayingBuildFragment" />
     </fragment>
     <dialog
         android:id="@+id/settingsAdvancedGainBottomSheetFragment"
@@ -206,5 +209,16 @@
         android:name="com.kieronquinn.app.ambientmusicmod.ui.screens.settings.advanced.externalaccess.SettingsAdvancedExternalAccessFragment"
         android:label="@string/settings_external_access_title"
         tools:layout="@layout/fragment_settings_base"/>
+
+    <fragment
+        android:id="@+id/nowPlayingBuildFragment"
+        android:name="com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild.NowPlayingBuildFragment"
+        android:label="@string/now_playing_build_title"
+        tools:layout="@layout/fragment_now_playing_build"/>
+
+    <!-- Global so the launch-time check can reach it from any tab -->
+    <action
+        android:id="@+id/action_global_nowPlayingBuildFragment"
+        app:destination="@id/nowPlayingBuildFragment"/>
 
 </navigation>
