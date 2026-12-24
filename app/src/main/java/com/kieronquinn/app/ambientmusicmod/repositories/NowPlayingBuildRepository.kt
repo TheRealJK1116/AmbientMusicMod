@@ -9,6 +9,7 @@ import com.kieronquinn.app.ambientmusicmod.components.nowplaying.BuildToolchain
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.HttpDownloader
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.NowPlayingBuildConfig
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.NowPlayingInstallMethod
+import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepository.BuildStep
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.NowPlayingRequirement
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.NowPlayingSnapshot
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.ShellExec

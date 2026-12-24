@@ -33,6 +33,7 @@ import com.kieronquinn.app.ambientmusicmod.repositories.EncryptedSettingsReposit
 import com.kieronquinn.app.ambientmusicmod.repositories.ExternalAccessRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.ExternalAccessRepositoryImpl
 import com.kieronquinn.app.ambientmusicmod.repositories.JobsRepository
+import com.kieronquinn.app.ambientmusicmod.repositories.JobsRepositoryImpl
 import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepositoryImpl
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository
@@ -84,6 +85,7 @@ import com.kieronquinn.app.ambientmusicmod.ui.screens.lockscreen.textcolour.cust
 import com.kieronquinn.app.ambientmusicmod.ui.screens.lockscreen.textcolour.custom.monet.LockScreenCustomTextColourMonetViewModel
 import com.kieronquinn.app.ambientmusicmod.ui.screens.lockscreen.textcolour.custom.monet.LockScreenCustomTextColourMonetViewModelImpl
 import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplaying.NowPlayingViewModel
+import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplaying.NowPlayingViewModelImpl
 import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild.NowPlayingBuildViewModel
 import com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild.NowPlayingBuildViewModelImpl
 import com.kieronquinn.app.ambientmusicmod.ui.screens.ondemand.OnDemandViewModel

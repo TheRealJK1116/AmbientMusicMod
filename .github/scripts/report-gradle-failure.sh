@@ -14,18 +14,18 @@ status="${2:-unknown}"
 
 excerpt="$(
   {
-    # Diagnostics first: GitHub caps annotations at 4096 characters, and a
-    # Gradle stack trace would otherwise consume the whole budget.
+    # Kotlin compiler errors first: annotations are capped at 4096 characters
+    # and Gradle's own 'What went wrong' boilerplate would consume the budget.
+    grep -m60 '^e: ' "$log" || true
+    echo '---'
     grep -m10 -E '\.aidl:[0-9]+|syntax error|unexpected|unknown annotation|unrecognized|error:' "$log" || true
     echo '---'
     grep -m1 -A12 'What went wrong' "$log" || true
     echo '---'
-    grep -m40 '^e: ' "$log" || true
-    echo '---'
     grep -m6 -E 'Execution failed for task|Could not resolve|FAILURE:' "$log" || true
     echo '--- tail of log (stack frames dropped) ---'
-    grep -v -E '^[[:space:]]+at ' "$log" | tail -40
-  } | head -160
+    grep -v -E '^[[:space:]]+at ' "$log" | tail -30
+  } | head -170
 )"
 
 # Workflow commands are single-line: the entire message must ride on the line
