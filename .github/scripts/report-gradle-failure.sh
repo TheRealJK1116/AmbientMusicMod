@@ -14,14 +14,18 @@ status="${2:-unknown}"
 
 excerpt="$(
   {
-    grep -m1 -A15 'What went wrong' "$log" || true
+    grep -m1 -A40 'What went wrong' "$log" || true
     echo '---'
     grep -m1 -A8 -B2 '^e: ' "$log" || true
     echo '---'
-    grep -m6 -E 'Execution failed for task|Could not resolve|Caused by:|error: |FAILURE:' "$log" || true
+    grep -m8 -E 'Execution failed for task|Could not resolve|Caused by:|error: |FAILURE:' "$log" || true
+    echo '--- compiler diagnostics ---'
+    # aidl/javac/kotlinc put their real message on a line of its own, which the
+    # AGP ProcessException above does not always include
+    grep -m10 -E '\.aidl:[0-9]+|syntax error|unexpected|unknown annotation|not a valid|unrecognized' "$log" || true
     echo '--- tail of log ---'
-    tail -30 "$log"
-  } | head -90
+    tail -60 "$log"
+  } | head -220
 )"
 
 # Workflow commands are single-line: the entire message must ride on the line
