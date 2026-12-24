@@ -210,7 +210,7 @@ class UpdatesViewModelImpl(
      * The card needs the record because writing the URL immediately makes local == remote,
      * so without it the screen flips to "Up to date" and looks like nothing was attempted.
      */
-    private fun requestShardUpdate(url: String, automatic: Boolean) {
+    private suspend fun requestShardUpdate(url: String, automatic: Boolean) {
         //The automatic path re-runs on every emission of the state flow, so it must only
         //act once per URL or it would loop on its own state change.
         if(automatic && lastAutoRequestedUrl == url) return

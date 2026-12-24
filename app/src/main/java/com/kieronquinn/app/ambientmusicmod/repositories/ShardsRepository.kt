@@ -378,15 +378,19 @@ class ShardsRepositoryImpl(
     }
 
     private fun getRemoteShards(ignoreCache: Boolean): Flow<ShardCheckResult> = flow {
-        //Step 1 of 4: get a manifest, preferring the on-disk cache.
-        val fetch = fetchManifest(ignoreCache)
-        if(fetch is ManifestFetch.Failed){
-            Log.w(TAG, "Update check stopped at FETCH_MANIFEST: ${fetch.reason}")
-            emit(ShardCheckResult.Failed(ShardCheckStep.FETCH_MANIFEST, fetch.reason))
-            return@flow
+        //Step 1 of 4: get a manifest, preferring the on-disk cache. Bound through a `when`
+        //rather than an `if (is Failed) return`, so the success branch is typed explicitly
+        //and the members below do not depend on an implicit smart cast.
+        val ok = when(val fetch = fetchManifest(ignoreCache)){
+            is ManifestFetch.Failed -> {
+                Log.w(TAG, "Update check stopped at FETCH_MANIFEST: ${fetch.reason}")
+                emit(ShardCheckResult.Failed(ShardCheckStep.FETCH_MANIFEST, fetch.reason))
+                return@flow
+            }
+            is ManifestFetch.Ok -> fetch
         }
-        Log.d(TAG, "Manifest ${if(fetch.fromCache) "loaded from cache" else "fetched from network"}")
-        val shards = fetch.manifest
+        Log.d(TAG, "Manifest ${if(ok.fromCache) "loaded from cache" else "fetched from network"}")
+        val shards = ok.manifest
 
         //Step 2 of 4: only trust manifests served from the expected Google Storage host (I6).
         //A manifest pointing elsewhere (tampered/MITM) must not be acted on.
