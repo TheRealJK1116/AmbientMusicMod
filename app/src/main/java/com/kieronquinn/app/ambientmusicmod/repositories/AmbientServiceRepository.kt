@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.RemoteException
+import android.util.Log
 import com.kieronquinn.app.ambientmusicmod.PACKAGE_NAME_PAM
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.suspendCancellableCoroutineWithTimeout
 import com.kieronquinn.app.pixelambientmusic.IRecognitionService
@@ -76,7 +77,19 @@ class AmbientServiceRepositoryImpl(
                 }
             }
             serviceConnection = connection
-            val bound = context.bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
+            val bound = try {
+                context.bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
+            } catch (e: Exception) {
+                //bindService throws SecurityException when NowPlaying still declares
+                //ACCESS_SERVICE signature-only and the two apps are signed differently,
+                //and IllegalArgumentException when the service is missing or not
+                //exported. The contract of this function is a *nullable* service and
+                //every caller already has a path for null, so degrade to unbound rather
+                //than letting the exception reach an unguarded coroutine - this is what
+                //crashed AMM shortly after launch via DeviceConfigRepository.sendInitial.
+                Log.w("AmbientServiceRepository", "Could not bind to Now Playing", e)
+                false
+            }
             if(!bound) {
                 //No matching service (PAM missing or disabled): fail fast rather than
                 //leave the caller suspended while holding serviceLock forever
