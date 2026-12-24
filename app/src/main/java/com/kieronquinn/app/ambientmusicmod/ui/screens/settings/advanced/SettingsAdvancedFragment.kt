@@ -102,6 +102,12 @@ class SettingsAdvancedFragment: BaseSettingsFragment(), BackAvailable {
             onClick = viewModel::onExternalAccessClicked
         ),
         GenericSettingsItem.Setting(
+            getString(R.string.now_playing_build_title),
+            getText(R.string.now_playing_build_action_supplied_content),
+            R.drawable.ic_setup_install_pam_install,
+            onClick = viewModel::onNowPlayingBuildClicked
+        ),
+        GenericSettingsItem.Setting(
             getString(R.string.settings_advanced_clear_album_art_cache),
             getString(R.string.settings_advanced_clear_album_art_cache_content),
             R.drawable.ic_advanced_clear_album_art_cache

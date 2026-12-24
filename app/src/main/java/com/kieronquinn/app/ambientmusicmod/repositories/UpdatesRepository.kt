@@ -37,6 +37,20 @@ interface UpdatesRepository {
         ignoreCache: Boolean = false
     ): UpdateState
 
+    /**
+     * Fetches a single release by tag, bypassing the "latest release" logic entirely.
+     *
+     * Used for pinned, non-version releases such as `build-inputs` - the assets the on-device
+     * build needs before it can compile anything. Never use this for update checks.
+     */
+    suspend fun getReleaseByTag(tag: String): GitHubRelease?
+
+    /**
+     * The newest stable, version-tagged release, regardless of what is currently installed.
+     * This is what the "download the prebuilt Now Playing" path installs.
+     */
+    suspend fun getLatestRelease(): GitHubRelease?
+
     sealed class UpdateState {
         data class NotInstalled(
             val remoteVersion: String,
@@ -108,11 +122,27 @@ internal fun decideUpdateState(
 }
 
 /**
+ * True when [tag] looks like a dotted-numeric release version (`1.3.5`, `v2.4.1`).
+ *
+ * Pinned maintenance releases such as `build-inputs` must never be selected as "the current
+ * release", so anything that is not a version tag is filtered out of update checks. Kept
+ * separate and pure so it can be unit tested.
+ */
+internal fun isReleaseVersionTag(tag: String?): Boolean {
+    if (tag.isNullOrBlank()) return false
+    val normalised = tag.trim().removePrefix("v")
+    if (normalised.isEmpty()) return false
+    val parts = normalised.split('.')
+    if (parts.isEmpty()) return false
+    return parts.all { part -> part.isNotEmpty() && part.all { it in '0'..'9' } }
+}
+
+/**
  * Compares two dotted-numeric version tags (e.g. "1.2.3", "v2.4"), returning a negative,
  * zero or positive value. Returns null when either tag isn't a parseable dotted-numeric
  * version (so callers can fall back to a simpler comparison).
  */
-private fun compareVersionTags(a: String, b: String): Int? {
+internal fun compareVersionTags(a: String, b: String): Int? {
     val pa = a.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
     val pb = b.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
     if (pa.isEmpty() || pb.isEmpty() || pa.size != pb.size) return null
@@ -229,7 +259,27 @@ class UpdatesRepositoryImpl(
             null
         } ?: return null
         //I5: never treat a prerelease as a stable update.
-        return releases.firstOrNull { it.prerelease != true }
+        //Also skip non-version tags such as the pinned `build-inputs` release: it is listed
+        //alongside real releases and would otherwise be mistaken for "the latest Now Playing",
+        //which would make AMM try to install base.apk as the app.
+        return releases.firstOrNull {
+            it.prerelease != true && isReleaseVersionTag(it.tag)
+        }
+    }
+
+    override suspend fun getReleaseByTag(tag: String): GitHubRelease? = withContext(Dispatchers.IO) {
+        try {
+            pamProvider.getRelease(tag).execute().body()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    override suspend fun getLatestRelease(): GitHubRelease? = withContext(Dispatchers.IO) {
+        //Runs through the same cache as the normal update check so the launch-time Now Playing
+        //check does not hit the GitHub API on every single app start
+        val state = getRelease(null, null, pamProvider, "pam")
+        (state as? UpdateState.NotInstalled)?.release
     }
 
     private fun getUpdateCache(repository: String): GitHubRelease? {

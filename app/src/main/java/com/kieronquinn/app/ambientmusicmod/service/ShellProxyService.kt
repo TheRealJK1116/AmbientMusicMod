@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.musicrecognition.RecognitionRequest
 import android.os.Bundle
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import com.kieronquinn.app.ambientmusicmod.IMicrophoneDisabledStateCallback
 import com.kieronquinn.app.ambientmusicmod.IRecognitionCallback
 import com.kieronquinn.app.ambientmusicmod.IShellProxy
@@ -180,6 +181,17 @@ class ShellProxyService: Service() {
         }
 
         override fun expediteJobs(jobs: IntArray, force: Boolean) {
+            throw SecurityException("Not exposed to external access")
+        }
+
+        override fun exec(
+            command: Array<String>?,
+            environment: Array<String>?,
+            workingDirectory: String?,
+            stdin: ParcelFileDescriptor?
+        ): ParcelFileDescriptor? {
+            //Spawning processes is for AMM's own build pipeline, which talks to the Shizuku
+            //service directly - never for PAM
             throw SecurityException("Not exposed to external access")
         }
 
