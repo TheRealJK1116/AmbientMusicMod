@@ -10,6 +10,9 @@ class GitHubRelease {
     @SerializedName("tag_name")
     val tag: String? = null
 
+    @SerializedName("prerelease")
+    val prerelease: Boolean? = null
+
     @SerializedName("name")
     val versionName: String? = null
 

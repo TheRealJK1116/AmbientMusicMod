@@ -25,7 +25,6 @@ import com.kieronquinn.app.ambientmusicmod.model.lockscreenoverlay.LockscreenOve
 import com.kieronquinn.app.ambientmusicmod.ui.base.BoundFragment
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.measureSize
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.whenResumed
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -165,8 +164,9 @@ class LockScreenPositionFragment: BoundFragment<FragmentLockscreenPositionBindin
     override fun onPause() {
         super.onPause()
         setFullscreen(false)
-        //Allow saving after closing
-        GlobalScope.launch {
+        //Allow saving after closing. Use the fragment lifecycleScope so the work can't outlive
+        //the fragment and run against a destroyed view (I4).
+        lifecycleScope.launch {
             viewModel.commit(yPos.value)
         }
     }

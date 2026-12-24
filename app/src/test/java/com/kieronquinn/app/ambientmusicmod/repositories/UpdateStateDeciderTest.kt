@@ -9,8 +9,9 @@ import org.junit.Test
 /**
  * Tests for the update state machine ([decideUpdateState]).
  *
- * Note: the current contract treats *any* tag difference as an update, including a
- * lower remote tag (known issue I5 in CODEBASE_AUDIT.md — documented, not fixed here).
+ * I5 fix: a remote version is only an update when it is *newer* than the local version
+ * (semantic comparison); a lower/equal remote tag is treated as up-to-date, and prereleases
+ * are filtered out before reaching this function.
  */
 class UpdateStateDeciderTest {
 
@@ -34,6 +35,24 @@ class UpdateStateDeciderTest {
             UpdateState.UpdateAvailable("1.2.3", 123L, "1.2.4", remote),
             state
         )
+    }
+
+    @Test
+    fun higherRemoteTagWithExtraSegmentReportsUpdateAvailable() {
+        val remote = release("1.2.3.1")
+        val state = decideUpdateState("1.2.3", 123L, remote)
+        assertEquals(
+            UpdateState.UpdateAvailable("1.2.3", 123L, "1.2.3.1", remote),
+            state
+        )
+    }
+
+    @Test
+    fun lowerRemoteTagIsNotAnUpdate() {
+        //I5: a downgraded/older remote tag must not be offered as an update.
+        val remote = release("1.2.2")
+        val state = decideUpdateState("1.2.3", 123L, remote)
+        assertEquals(UpdateState.UpToDate("1.2.3", 123L), state)
     }
 
     @Test

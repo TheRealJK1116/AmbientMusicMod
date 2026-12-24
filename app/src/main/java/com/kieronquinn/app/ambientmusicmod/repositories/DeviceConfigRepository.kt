@@ -3,11 +3,15 @@ package com.kieronquinn.app.ambientmusicmod.repositories
 import android.content.Context
 import android.content.SharedPreferences
 import android.telephony.TelephonyManager
+import android.util.Log
 import com.kieronquinn.app.ambientmusicmod.BuildConfig
 import com.kieronquinn.app.ambientmusicmod.repositories.BaseSettingsRepository.AmbientMusicModSetting
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardCountry
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.isArmv7
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
@@ -218,11 +222,20 @@ class DeviceConfigRepositoryImpl(
         return staticValues + dynamicValues
     }
 
-    private fun sendInitial() = GlobalScope.launch {
+    //I4: a supervised, never-cancelled scope (this repo is a singleton) with a handler so a
+    //failure in the binder call can't crash the app the way an uncaught GlobalScope coroutine
+    //would.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, throwable ->
+            Log.w("DeviceConfigRepository", "Device config coroutine failed", throwable)
+        }
+    )
+
+    private fun sendInitial() = scope.launch {
         sendValues()
     }
 
-    private fun setupChange() = GlobalScope.launch {
+    private fun setupChange() = scope.launch {
         onChange.collect {
             serviceRepository.getService()?.onConfigChanged(listOf(it))
         }

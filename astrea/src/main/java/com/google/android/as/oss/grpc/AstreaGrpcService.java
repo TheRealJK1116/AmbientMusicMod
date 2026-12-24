@@ -45,10 +45,17 @@ public class AstreaGrpcService extends Hilt_AstreaGrpcService {
     try {
       binder = configurator.buildOnDeviceServerEndpoint(this, getClass(), configuration);
       if (binder == null) {
-        throw new NullPointerException();
+        // I9: a null endpoint is a hard failure upstream. Degrade gracefully (instead of
+        // throwing, which would crash the host process) — gRPC features are simply
+        // unavailable.
+        logger.atSevere().log("Failed to start grpc server: endpoint was null");
+        return;
       }
     } catch (IOException | NullPointerException e) {
-      throw new PCSBinderException("Failed to start grpc server.", e);
+      // I9: degrade gracefully instead of throwing PCSBinderException, which would crash the
+      // host process. The service starts without a binder; gRPC features are unavailable.
+      logger.atSevere().withCause(e).log("Failed to start grpc server.");
+      return;
     }
   }
 
