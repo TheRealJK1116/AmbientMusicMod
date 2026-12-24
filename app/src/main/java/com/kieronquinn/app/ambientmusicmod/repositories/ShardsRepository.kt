@@ -116,6 +116,22 @@ interface ShardsRepository {
 
 }
 
+/**
+ * Returns true only when a manifest index URL points at the expected Google Storage host (I6).
+ *
+ * Manifest URLs are stored as "<versionCode>:<url>" (e.g. the DEFAULT_MANIFEST_V3 constant).
+ * Handing that straight to Uri.parse() produces an *opaque* reference with no authority, so
+ * getHost() returns null and every legitimate manifest would be rejected - silently blocking
+ * all music database downloads. The numeric prefix is therefore stripped before the authority
+ * is read, and the host is compared case-insensitively.
+ */
+fun String.isTrustedShardsHost(): Boolean {
+    val url = substringAfter(':', "").takeIf { it.startsWith("http") } ?: this
+    val authority = url.substringAfter("://", "").substringBefore('/')
+    val host = authority.substringAfterLast('@').substringBefore(':')
+    return host.equals("storage.googleapis.com", ignoreCase = true)
+}
+
 class ShardsRepositoryImpl(
     private val gson: Gson,
     private val context: Context,
@@ -289,12 +305,6 @@ class ShardsRepositoryImpl(
             shards.url
         ))
     }.flowOn(Dispatchers.IO)
-
-    private fun String.isTrustedShardsHost(): Boolean {
-        return runCatching {
-            Uri.parse(this).host == "storage.googleapis.com"
-        }.getOrDefault(false)
-    }
 
     private fun ShardsProvider.getCompatibleShardsManifest(): Call<ShardManifest> {
         return if (isArmv7) {

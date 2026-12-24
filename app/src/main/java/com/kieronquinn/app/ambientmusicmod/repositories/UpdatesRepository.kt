@@ -130,7 +130,11 @@ internal fun decideUpdateState(
  */
 internal fun isReleaseVersionTag(tag: String?): Boolean {
     if (tag.isNullOrBlank()) return false
-    val normalised = tag.trim().removePrefix("v")
+    //AMM hotfix releases are tagged "<version>_<nn>" (e.g. v2.5.0_01). Treating the
+    //underscore as a separator lets that suffix validate as a numeric component; without it
+    //the app's own hotfix tags were filtered out of every update check, so the updater could
+    //never offer them.
+    val normalised = tag.trim().removePrefix("v").replace('_', '.')
     if (normalised.isEmpty()) return false
     val parts = normalised.split('.')
     if (parts.isEmpty()) return false
@@ -143,8 +147,11 @@ internal fun isReleaseVersionTag(tag: String?): Boolean {
  * version (so callers can fall back to a simpler comparison).
  */
 internal fun compareVersionTags(a: String, b: String): Int? {
-    val pa = a.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
-    val pb = b.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
+    //The "_nn" hotfix separator is treated like "." so 2.5.0_01 and 2.5.0_02 compare as
+    //4-component versions. Length mismatches still return null, preserving the documented
+    //fall-back for callers.
+    val pa = a.trim().removePrefix("v").replace('_', '.').split('.').mapNotNull { it.toIntOrNull() }
+    val pb = b.trim().removePrefix("v").replace('_', '.').split('.').mapNotNull { it.toIntOrNull() }
     if (pa.isEmpty() || pb.isEmpty() || pa.size != pb.size) return null
     for (i in pa.indices) {
         val c = pa[i].compareTo(pb[i])
