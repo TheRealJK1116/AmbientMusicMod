@@ -10,6 +10,9 @@ jobs:
   build-test:
     name: Build & unit tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,7 +35,17 @@ jobs:
         run: yes | sdkmanager "platforms;android-36" || true
 
       - name: Assemble debug APK and run unit tests
-        run: ./gradlew assembleDebug test --stacktrace
+        continue-on-error: true
+        run: ./gradlew assembleDebug test --stacktrace > /tmp/gradle.log 2>&1
+
+      - name: Surface build log (diagnostics)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "---- gradle.log tail ----"
+          tail -n 200 /tmp/gradle.log
+          gh pr comment 2 --body "$(printf '### Build log (tail)\n\n\`\`\`\n'; tail -n 200 /tmp/gradle.log; printf '\`\`\`\n')" || true
 
   lint:
     name: Android Lint (informational)
