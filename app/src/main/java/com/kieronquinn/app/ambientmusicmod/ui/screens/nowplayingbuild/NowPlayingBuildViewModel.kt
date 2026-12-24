@@ -1,5 +1,6 @@
 package com.kieronquinn.app.ambientmusicmod.ui.screens.nowplayingbuild
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.NowPlayingBuildConfig
@@ -19,9 +20,20 @@ abstract class NowPlayingBuildViewModel: ViewModel() {
     abstract val state: StateFlow<State>
     abstract val logText: StateFlow<String>
 
+    /**
+     * `base.apk` cannot be downloaded - APKMirror refuses automated requests - so a local
+     * build needs the user to pick it once. True while a build is waiting on that pick.
+     */
+    abstract val needsBaseApk: StateFlow<Boolean>
+
+    /** Whether a supplied `base.apk` is already cached, so the screen can say so up front. */
+    abstract val baseApkReady: StateFlow<Boolean>
+
     abstract fun onDownloadRelease()
     abstract fun onBuildGenerated()
     abstract fun onBuildSupplied(key: NowPlayingBuildRepository.SuppliedKey)
+    abstract fun onBaseApkSelected(uri: Uri)
+    abstract fun onBaseApkDismissed()
     abstract fun onCancel()
     abstract fun onRetry()
     abstract fun onDismissFailure()
@@ -58,6 +70,15 @@ class NowPlayingBuildViewModelImpl(
 ): NowPlayingBuildViewModel() {
 
     private val requirement = MutableStateFlow<NowPlayingRequirement>(NowPlayingRequirement.NONE)
+
+    private val _needsBaseApk = MutableStateFlow(false)
+    override val needsBaseApk: StateFlow<Boolean> = _needsBaseApk
+
+    private val _baseApkReady = MutableStateFlow(buildRepository.hasBaseApk())
+    override val baseApkReady: StateFlow<Boolean> = _baseApkReady
+
+    /** The build the user asked for, held while the `base.apk` pick is outstanding. */
+    private var pendingBuild: Pair<NowPlayingInstallMethod, NowPlayingBuildRepository.SuppliedKey?>? = null
 
     override val state = combine(
         buildRepository.state,
@@ -102,11 +123,51 @@ class NowPlayingBuildViewModelImpl(
     }
 
     override fun onBuildGenerated() {
-        buildRepository.startBuild(NowPlayingInstallMethod.GENERATED_KEY)
+        requestBuild(NowPlayingInstallMethod.GENERATED_KEY, null)
     }
 
     override fun onBuildSupplied(key: NowPlayingBuildRepository.SuppliedKey) {
-        buildRepository.startBuild(NowPlayingInstallMethod.SUPPLIED_KEY, key)
+        requestBuild(NowPlayingInstallMethod.SUPPLIED_KEY, key)
+    }
+
+    private fun requestBuild(
+        method: NowPlayingInstallMethod,
+        key: NowPlayingBuildRepository.SuppliedKey?
+    ) {
+        pendingBuild = method to key
+        if (buildRepository.hasBaseApk()) {
+            startPendingBuild()
+        } else {
+            _needsBaseApk.value = true
+        }
+    }
+
+    override fun onBaseApkSelected(uri: Uri) {
+        _needsBaseApk.value = false
+        viewModelScope.launch {
+            try {
+                buildRepository.storeBaseApk(uri)
+                _baseApkReady.value = true
+                startPendingBuild()
+            } catch (e: Exception) {
+                pendingBuild = null
+                buildRepository.reportFailure(
+                    NowPlayingBuildRepository.BuildStep.PRECHECK,
+                    e.message ?: "Could not read the selected file"
+                )
+            }
+        }
+    }
+
+    override fun onBaseApkDismissed() {
+        _needsBaseApk.value = false
+        pendingBuild = null
+    }
+
+    private fun startPendingBuild() {
+        val (method, key) = pendingBuild ?: return
+        pendingBuild = null
+        buildRepository.startBuild(method, key)
     }
 
     override fun onCancel() {

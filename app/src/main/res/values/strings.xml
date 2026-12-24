@@ -647,4 +647,11 @@
     <string name="now_playing_build_uninstall_message">This removes Now Playing and everything in it, including your listening history and favourites. Ambient Music Mod will then rebuild it.</string>
     <string name="now_playing_build_key_dialog_read_error">That file could not be read as a keystore.</string>
 
+
+    <!-- base.apk cannot be downloaded (APKMirror blocks automation), so the user supplies it -->
+    <string name="now_playing_build_base_apk_title">base.apk is needed</string>
+    <string name="now_playing_build_base_apk_message">Building Now Playing patches the original Android System Intelligence APK. It is not redistributed here, so download the pinned build from the link below and choose the file. Ambient Music Mod keeps it, so this is a one-time step.</string>
+    <string name="now_playing_build_base_apk_action">Choose file</string>
+    <string name="now_playing_build_base_apk_invalid">That file is not an APK. Ambient Music Mod needs the Android System Intelligence APK itself, not a saved page from the download site.</string>
+    <string name="now_playing_build_base_apk_hint">base.apk has not been supplied yet. A local build needs it once - you will be asked for it when you start.</string>
 </resources>

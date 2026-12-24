@@ -1,6 +1,7 @@
 package com.kieronquinn.app.ambientmusicmod.repositories
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import com.kieronquinn.app.ambientmusicmod.PACKAGE_NAME_PAM
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.ArchiveExtractor
@@ -79,6 +80,22 @@ interface NowPlayingBuildRepository {
 
     /** Removes the installed Now Playing - the escape hatch for signature conflicts. */
     suspend fun uninstallNowPlaying()
+
+    /**
+     * Whether the user has already supplied `base.apk`. It cannot be downloaded - see
+     * [NowPlayingBuildConfig.BASE_APK_URL] - so a local build needs it picked once and
+     * cached in app-private storage.
+     */
+    fun hasBaseApk(): Boolean
+
+    /**
+     * Copies the `base.apk` the user chose into app-private storage so later builds reuse
+     * it. Throws if the file cannot be read or is not an APK.
+     */
+    suspend fun storeBaseApk(source: Uri)
+
+    /** Puts the pipeline into [State.Failed] outside a run, e.g. after a bad file pick. */
+    fun reportFailure(step: BuildStep, message: String)
 
     /** Keystore handed over by the user through the picker. */
     data class SuppliedKey(
@@ -184,6 +201,13 @@ class NowPlayingBuildRepositoryImpl(
 
     private val cacheDir = File(context.cacheDir, "nowplaying-build").apply { mkdirs() }
 
+    /**
+     * Where the user-supplied `base.apk` lives. App-private **files** rather than cache:
+     * the system may clear the cache at any time and losing a 127 MB file the user fetched
+     * by hand would be a poor experience.
+     */
+    private val baseApkFile = File(context.filesDir, "nowplaying/${NowPlayingBuildConfig.ASSET_BASE_APK}")
+
     // ------------------------------------------------------------------- launch check
 
     override suspend fun snapshot(): NowPlayingSnapshot = withContext(Dispatchers.IO) {
@@ -245,6 +269,41 @@ class NowPlayingBuildRepositoryImpl(
                 localBuild(method, suppliedKey)
             }
         }
+    }
+
+    override fun hasBaseApk(): Boolean =
+        baseApkFile.exists() && baseApkFile.length() > 0L
+
+    override suspend fun storeBaseApk(source: Uri) = withContext(Dispatchers.IO) {
+        val parent = baseApkFile.parentFile ?: throw IOException("No storage available")
+        parent.mkdirs()
+        val staging = File(parent, "${NowPlayingBuildConfig.ASSET_BASE_APK}.tmp")
+        try {
+            val written = context.contentResolver.openInputStream(source)?.use { input ->
+                staging.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IOException("Could not read the selected file")
+            if (written == 0L) throw IOException("The selected file is empty")
+            //APKs are ZIPs - this is what catches someone handing over the APKMirror HTML
+            //page they saved instead of the APK itself
+            val isZip = staging.inputStream().use { input ->
+                val magic = ByteArray(2)
+                input.read(magic) == 2 &&
+                    magic[0] == 'P'.code.toByte() &&
+                    magic[1] == 'K'.code.toByte()
+            }
+            if (!isZip) throw IOException("That file is not an APK")
+            if (!staging.renameTo(baseApkFile)) {
+                staging.copyTo(baseApkFile, overwrite = true)
+                staging.delete()
+            }
+        } catch (e: Exception) {
+            staging.delete()
+            throw e
+        }
+    }
+
+    override fun reportFailure(step: NowPlayingBuildRepository.BuildStep, message: String) {
+        _state.value = NowPlayingBuildRepository.State.Failed(step, message)
     }
 
     override fun cancel() {
@@ -401,6 +460,19 @@ class NowPlayingBuildRepositoryImpl(
 
     private suspend fun Pipeline.fetchBuildInputs(projectRoot: String) {
         begin(BuildStep.FETCH_BUILD_INPUTS, "Fetching build inputs")
+
+        //base.apk is the one input AMM cannot fetch for the user - APKMirror will not serve
+        //it to a downloader - so it has to have been picked already. Checked here as well as
+        //in the UI so a run started some other way still fails with something readable.
+        val base = baseApkFile
+        if (!base.exists() || base.length() == 0L) {
+            throw PipelineException(
+                "${NowPlayingBuildConfig.ASSET_BASE_APK} has not been supplied yet. " +
+                    "Pick the pinned Android System Intelligence build once and Ambient " +
+                    "Music Mod will keep it for later builds."
+            )
+        }
+
         val release = try {
             updatesRepository.getReleaseByTag(NowPlayingBuildConfig.BUILD_INPUTS_TAG)
         } catch (e: Exception) {
@@ -408,12 +480,15 @@ class NowPlayingBuildRepositoryImpl(
         } ?: throw PipelineException(
             "No '${NowPlayingBuildConfig.BUILD_INPUTS_TAG}' release found in " +
                 "${NowPlayingBuildConfig.NOW_PLAYING_OWNER}/${NowPlayingBuildConfig.NOW_PLAYING_REPOSITORY}. " +
-                "It must publish ${NowPlayingBuildConfig.ASSET_BASE_APK} and " +
-                "${NowPlayingBuildConfig.ASSET_APKTOOL} before a local build can run."
+                "It must publish ${NowPlayingBuildConfig.ASSET_APKTOOL} before a local build can run."
         )
 
-        pushInput(release, NowPlayingBuildConfig.ASSET_BASE_APK, "$projectRoot/base.apk")
         pushInput(release, NowPlayingBuildConfig.ASSET_APKTOOL, "$projectRoot/tools/apktool.jar")
+
+        log("Staging ${NowPlayingBuildConfig.ASSET_BASE_APK}")
+        progress(BuildStep.FETCH_BUILD_INPUTS, 1.0, "Staging ${NowPlayingBuildConfig.ASSET_BASE_APK}")
+        shellExec.pushFile(base, "$projectRoot/${NowPlayingBuildConfig.ASSET_BASE_APK}")
+        log("Staged ${NowPlayingBuildConfig.ASSET_BASE_APK}")
     }
 
     private suspend fun Pipeline.pushInput(

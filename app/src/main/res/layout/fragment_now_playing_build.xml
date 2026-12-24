@@ -39,6 +39,17 @@
                 android:textColor="?android:textColorSecondary"
                 tools:text="@string/now_playing_build_action_release_content" />
 
+            <TextView
+                android:id="@+id/nowPlayingBuildBaseApkHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/margin_16"
+                android:text="@string/now_playing_build_base_apk_hint"
+                android:textAppearance="@style/TextAppearance.AppCompat.Small.AmbientMusicMod"
+                android:textColor="?android:textColorSecondary"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
             <LinearLayout
                 android:id="@+id/nowPlayingBuildActions"
                 android:layout_width="match_parent"

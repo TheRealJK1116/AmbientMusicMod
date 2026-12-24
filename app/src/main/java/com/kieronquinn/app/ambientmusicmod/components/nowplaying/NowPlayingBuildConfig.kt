@@ -20,14 +20,31 @@ object NowPlayingBuildConfig {
     const val SOURCE_BRANCH = "main"
 
     /**
-     * Pinned release holding the two files that are gitignored but required to build:
-     * `base.apk` (the original Android System Intelligence APK) and `apktool.jar`.
+     * Pinned release holding `apktool.jar`, which is gitignored but required to build and
+     * carries no redistribution problem, so AMM downloads it.
+     *
+     * `base.apk` is deliberately **not** an asset here: it is a 127 MB Android System
+     * Intelligence APK that has to come from APKMirror, which does not allow automated
+     * downloads. AMM asks the user for it once and caches it - see [BASE_APK_URL].
      */
     const val BUILD_INPUTS_TAG = "build-inputs"
 
-    /** Asset names AMM looks for on the [BUILD_INPUTS_TAG] release. */
+    /** Names AMM stages the two build inputs under. */
     const val ASSET_BASE_APK = "base.apk"
     const val ASSET_APKTOOL = "apktool.jar"
+
+    /**
+     * The pinned Android System Intelligence build the Now Playing overlay patches.
+     *
+     * A landing page rather than a file URL: APKMirror serves the actual download through a
+     * per-session token behind bot protection, so only a human in a browser can get it. The
+     * version is pinned because newer builds come from an older branch of Now Playing and do
+     * not include Now Playing Summary.
+     */
+    const val BASE_APK_URL =
+        "https://www.apkmirror.com/apk/google-inc/device-personalization-services/" +
+            "device-personalization-services-u-0-droidfood-pixel6-514591756-release/" +
+            "android-system-intelligence-u-0-droidfood-pixel6-514591756-2-android-apk-download/"
 
     /** Content type AMM requires on release APK assets - see GitHubRelease.toRelease(). */
     const val APK_CONTENT_TYPE = "application/vnd.android.package-archive"

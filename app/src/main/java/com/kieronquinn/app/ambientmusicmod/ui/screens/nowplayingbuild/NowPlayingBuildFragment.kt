@@ -12,6 +12,7 @@ import android.content.res.ColorStateList
 import androidx.core.view.isVisible
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.kieronquinn.app.ambientmusicmod.R
+import com.kieronquinn.app.ambientmusicmod.components.nowplaying.NowPlayingBuildConfig
 import com.kieronquinn.app.ambientmusicmod.components.nowplaying.NowPlayingRequirement
 import com.kieronquinn.app.ambientmusicmod.databinding.FragmentNowPlayingBuildBinding
 import com.kieronquinn.app.ambientmusicmod.repositories.NowPlayingBuildRepository
@@ -39,6 +40,40 @@ class NowPlayingBuildFragment: BoundFragment<FragmentNowPlayingBuildBinding>(
 
     private var pendingSuppliedKey: ByteArray? = null
 
+    /** Tracks [NowPlayingBuildViewModel.baseApkReady] for the hint shown above the actions. */
+    private var baseApkReady = false
+
+    /** Stops the needs-`base.apk` dialog being re-shown while it is already on screen. */
+    private var baseApkDialogShowing = false
+
+    private val pickBaseApk = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            //Backed out of the picker without choosing - nothing is pending any more
+            viewModel.onBaseApkDismissed()
+            return@registerForActivityResult
+        }
+        //Only the first two bytes are read: an APK is a ZIP, so "PK" rules out the HTML
+        //page someone saved instead of the file itself, without loading 127 MB
+        val looksLikeApk = try {
+            requireContext().contentResolver.openInputStream(uri)?.use { input ->
+                val magic = ByteArray(2)
+                input.read(magic) == 2 &&
+                    magic[0] == 'P'.code.toByte() &&
+                    magic[1] == 'K'.code.toByte()
+            } ?: false
+        } catch (e: Exception) {
+            false
+        }
+        if (!looksLikeApk) {
+            showMessage(R.string.now_playing_build_base_apk_invalid)
+            viewModel.onBaseApkDismissed()
+            return@registerForActivityResult
+        }
+        viewModel.onBaseApkSelected(uri)
+    }
+
     private val pickKeystore = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -62,6 +97,49 @@ class NowPlayingBuildFragment: BoundFragment<FragmentNowPlayingBuildBinding>(
         setupState()
         setupLog()
         setupActions()
+        setupBaseApk()
+    }
+
+    private fun setupBaseApk() {
+        whenResumed {
+            viewModel.baseApkReady.collect { ready ->
+                baseApkReady = ready
+                handleState(viewModel.state.value)
+            }
+        }
+        whenResumed {
+            viewModel.needsBaseApk.collect { needed ->
+                if (needed && !baseApkDialogShowing) {
+                    baseApkDialogShowing = true
+                    showBaseApkDialog()
+                }
+            }
+        }
+    }
+
+    private fun showBaseApkDialog() {
+        val message = buildString {
+            append(getString(R.string.now_playing_build_base_apk_message))
+            append("\n\n")
+            append(NowPlayingBuildConfig.BASE_APK_URL)
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.now_playing_build_base_apk_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.now_playing_build_base_apk_action) { _, _ ->
+                //Leave the request pending: the picker result continues the build
+                pickBaseApk.launch(arrayOf("*/*"))
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                viewModel.onBaseApkDismissed()
+            }
+            .setOnCancelListener {
+                viewModel.onBaseApkDismissed()
+            }
+            .setOnDismissListener {
+                baseApkDialogShowing = false
+            }
+            .show()
     }
 
     private fun setupMonet() = with(binding) {
@@ -155,8 +233,10 @@ class NowPlayingBuildFragment: BoundFragment<FragmentNowPlayingBuildBinding>(
         NowPlayingRequirement.NONE -> R.string.now_playing_build_status_ok
     }
 
-    private fun showActions(show: Boolean) {
-        binding.nowPlayingBuildActions.isVisible = show
+    private fun showActions(show: Boolean) = with(binding) {
+        nowPlayingBuildActions.isVisible = show
+        //Only meaningful on the method list - pointless once a run or a failure is on screen
+        nowPlayingBuildBaseApkHint.isVisible = show && !baseApkReady
     }
 
     private fun showProgress(show: Boolean) {
