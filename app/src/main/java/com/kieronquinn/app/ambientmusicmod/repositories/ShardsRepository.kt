@@ -2,6 +2,7 @@ package com.kieronquinn.app.ambientmusicmod.repositories
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.google.gson.Gson
@@ -48,11 +49,60 @@ interface ShardsRepository {
         DOWNLOADING, WAITING_FOR_NETWORK, WAITING_FOR_CHARGING
     }
 
+    /**
+     * The stages an update check passes through, in the order they run. Reporting the step a
+     * check stopped on is what makes a silent failure diagnosable from the UI.
+     */
+    enum class ShardCheckStep(@StringRes val label: Int) {
+        FETCH_MANIFEST(R.string.updates_shards_step_fetch_manifest),
+        VERIFY_HOST(R.string.updates_shards_step_verify_host),
+        PARSE_MANIFEST_URL(R.string.updates_shards_step_parse_url),
+        READ_LOCAL_INDEX(R.string.updates_shards_step_read_local)
+    }
+
+    /**
+     * Outcome of the most recent update check.
+     *
+     * Previously every non-success path collapsed to `remote == null`, so an unreachable
+     * manifest, a rejected host and a genuinely current database all rendered as
+     * "Up to date". [Failed] keeps the step and reason so those cases are distinguishable.
+     */
+    sealed class ShardCheckResult {
+        /** The check has not run yet (first launch, or still collecting). */
+        object NotChecked: ShardCheckResult()
+
+        /** A newer manifest was fetched and understood. */
+        data class Available(val remote: RemoteShardsState): ShardCheckResult()
+
+        /** The check completed and the installed database is already current. */
+        object UpToDate: ShardCheckResult()
+
+        /** The check stopped early: [step] is where, [reason] is why. */
+        data class Failed(val step: ShardCheckStep, val reason: String): ShardCheckResult()
+    }
+
     data class ShardsState(
         val local: LocalShardsState,
         val remote: RemoteShardsState?,
         val updateAvailable: Boolean,
-        var downloadState: ShardDownloadState? = null
+        var downloadState: ShardDownloadState? = null,
+        /** Where the last update check got to, including why it stopped. */
+        val checkResult: ShardCheckResult = ShardCheckResult.NotChecked,
+        /** Number of files Now Playing reports as actively downloading. */
+        var downloadCount: Int = 0,
+        /** Set once the update has been handed to Now Playing; tracks whether it ever started. */
+        var updateRequest: ShardUpdateRequest? = null
+    )
+
+    /**
+     * Records that the update was handed to Now Playing, and whether a download was ever
+     * observed afterwards. Without this the card flips straight to "Up to date" the moment
+     * the index URL is written - because that immediately makes local == remote - which
+     * looks identical to nothing happening at all.
+     */
+    data class ShardUpdateRequest(
+        val atMillis: Long,
+        val downloadStarted: Boolean
     )
 
     data class LocalShardsState(
@@ -126,10 +176,17 @@ interface ShardsRepository {
  * is read, and the host is compared case-insensitively.
  */
 fun String.isTrustedShardsHost(): Boolean {
+    return describeShardsHost().equals("storage.googleapis.com", ignoreCase = true)
+}
+
+/**
+ * The host a manifest URL points at, with the "<versionCode>:" prefix removed first so the
+ * authority can be read at all. Used both for the trust check and to report what was
+ * actually found when that check rejects a manifest.
+ */
+fun String.describeShardsHost(): String {
     val url = substringAfter(':', "").takeIf { it.startsWith("http") } ?: this
-    val authority = url.substringAfter("://", "").substringBefore('/')
-    val host = authority.substringAfterLast('@').substringBefore(':')
-    return host.equals("storage.googleapis.com", ignoreCase = true)
+    return url.substringAfter("://", "").substringBefore('/').substringAfterLast('@').substringBefore(':')
 }
 
 class ShardsRepositoryImpl(
@@ -139,6 +196,8 @@ class ShardsRepositoryImpl(
 ): ShardsRepository {
 
     companion object {
+        private const val TAG = "ShardsRepository"
+
         private val REGEX_INDEX_URLS = setOf(
             "(.*):https://storage.googleapis.com/music-iq-db/updatable_db_v3/(.*)-(.*)/manifest.json"
                 .toRegex(),
@@ -186,7 +245,13 @@ class ShardsRepositoryImpl(
     override fun getCurrentDownloads() = context.contentResolverAsTFlow(URI_DOWNLOAD_STATE) {
         val cursor = contentResolver.safeQuery(
             URI_DOWNLOAD_STATE, null, null, null, null
-        ) ?: return@contentResolverAsTFlow 0
+        )
+        if(cursor == null){
+            //Indistinguishable from "no downloads" to the UI, so at least make it visible
+            //in logcat when Now Playing's provider cannot be reached at all.
+            Log.w(TAG, "Could not query Now Playing download state - provider unavailable")
+            return@contentResolverAsTFlow 0
+        }
         val count = cursor.map {
             it.getInt(0)
         }.firstOrNull() ?: 0
@@ -196,9 +261,13 @@ class ShardsRepositoryImpl(
     }.flowOn(Dispatchers.IO)
 
     override suspend fun isUpdateAvailable(clearCache: Boolean): Boolean = withContext(Dispatchers.IO) {
-        val localShard = deviceConfigRepository.indexManifest.get().getUrlData() ?: return@withContext false
-        val remoteShard = getRemoteShards(clearCache).first()
-        remoteShard != null && remoteShard.versionCode != localShard.first
+        val localShard = deviceConfigRepository.indexManifest.get().getUrlData() ?: run {
+            Log.w(TAG, "Update check stopped at READ_LOCAL_INDEX: stored index URL was unparseable")
+            return@withContext false
+        }
+        val remoteShard = (getRemoteShards(clearCache).first() as? ShardCheckResult.Available)?.remote
+            ?: return@withContext false
+        remoteShard.versionCode != localShard.first
     }
 
     private suspend fun getDatabaseTracksCount(): Int = withContext(Dispatchers.IO) {
@@ -277,33 +346,73 @@ class ShardsRepositoryImpl(
         }
     }
 
-    private fun getRemoteShards(ignoreCache: Boolean) = flow {
-        val shards = try {
-            val cached = if(ignoreCache) null else getShardsCache()
-            cached ?: shardsProvider.getCompatibleShardsManifest().execute().body()?.also {
-                it.cacheManifest()
+    /**
+     * Obtains a manifest without doing any validation, so the caller can report exactly
+     * which stage failed rather than collapsing every problem into a null.
+     */
+    private sealed class ManifestFetch {
+        data class Ok(val manifest: ShardManifest, val fromCache: Boolean): ManifestFetch()
+        data class Failed(val reason: String): ManifestFetch()
+    }
+
+    private fun fetchManifest(ignoreCache: Boolean): ManifestFetch {
+        if(!ignoreCache){
+            getShardsCache()?.let { return ManifestFetch.Ok(it, true) }
+        }
+        return try {
+            val response = shardsProvider.getCompatibleShardsManifest().execute()
+            when {
+                !response.isSuccessful -> ManifestFetch.Failed("GitHub returned HTTP ${response.code()}")
+                response.body() == null -> ManifestFetch.Failed("GitHub returned an empty manifest")
+                else -> {
+                    val body = response.body()!!
+                    body.cacheManifest()
+                    ManifestFetch.Ok(body, false)
+                }
             }
         }catch (e: Exception){
-            null
-        } ?: run {
-            emit(null)
+            ManifestFetch.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private fun getRemoteShards(ignoreCache: Boolean): Flow<ShardCheckResult> = flow {
+        //Step 1 of 4: get a manifest, preferring the on-disk cache.
+        val fetch = fetchManifest(ignoreCache)
+        if(fetch is ManifestFetch.Failed){
+            Log.w(TAG, "Update check stopped at FETCH_MANIFEST: ${fetch.reason}")
+            emit(ShardCheckResult.Failed(ShardCheckStep.FETCH_MANIFEST, fetch.reason))
             return@flow
         }
-        //I6: only trust manifests served from the expected Google Storage host. A manifest
-        //pointing elsewhere (tampered/MITM) must not be acted on.
+        Log.d(TAG, "Manifest ${if(fetch.fromCache) "loaded from cache" else "fetched from network"}")
+        val shards = fetch.manifest
+
+        //Step 2 of 4: only trust manifests served from the expected Google Storage host (I6).
+        //A manifest pointing elsewhere (tampered/MITM) must not be acted on.
         if(!shards.url.isTrustedShardsHost()){
-            emit(null)
+            val found = shards.url.describeShardsHost()
+            Log.w(TAG, "Update check stopped at VERIFY_HOST: expected storage.googleapis.com, found '$found'")
+            emit(ShardCheckResult.Failed(
+                ShardCheckStep.VERIFY_HOST,
+                "Expected storage.googleapis.com, found ${found.ifEmpty { "no host" }}"
+            ))
             return@flow
         }
+
+        //Step 3 of 4: the URL must carry a version code and build date we understand.
         val urlData = shards.url.getUrlData() ?: run {
-            emit(null)
+            Log.w(TAG, "Update check stopped at PARSE_MANIFEST_URL: ${shards.url.take(120)}")
+            emit(ShardCheckResult.Failed(
+                ShardCheckStep.PARSE_MANIFEST_URL,
+                "Manifest URL was not in the expected format"
+            ))
             return@flow
         }
-        emit(RemoteShardsState(
+        Log.i(TAG, "Update check passed: remote database v${urlData.first}")
+        emit(ShardCheckResult.Available(RemoteShardsState(
             urlData.first,
             urlData.second,
             shards.url
-        ))
+        )))
     }.flowOn(Dispatchers.IO)
 
     private fun ShardsProvider.getCompatibleShardsManifest(): Call<ShardManifest> {
@@ -317,9 +426,31 @@ class ShardsRepositoryImpl(
     override fun getShardsState(clearCache: Boolean): Flow<ShardsState> = flow {
         emit(combine(
             localShards, getRemoteShards(clearCache)
-        ) { local, remote ->
-            val updateAvailable = remote != null && local.versionCode != remote.versionCode
-            ShardsState(local, remote, updateAvailable)
+        ) { local, result ->
+            val available = (result as? ShardCheckResult.Available)?.remote
+            //Step 4 of 4: an unreadable stored index stops the check even when the remote
+            //manifest was fine. Only reported once the earlier steps have passed, so the
+            //step shown is genuinely the first one that failed.
+            val checkResult = when {
+                result is ShardCheckResult.Failed -> result
+                local.versionCode < 0 -> {
+                    Log.w(TAG, "Update check stopped at READ_LOCAL_INDEX: stored index URL was unparseable")
+                    ShardCheckResult.Failed(
+                        ShardCheckStep.READ_LOCAL_INDEX,
+                        "Stored database index could not be read"
+                    )
+                }
+                available != null && local.versionCode == available.versionCode -> {
+                    ShardCheckResult.UpToDate
+                }
+                else -> result
+            }
+            ShardsState(
+                local = local,
+                remote = available,
+                updateAvailable = available != null && local.versionCode != available.versionCode,
+                checkResult = checkResult
+            )
         }.first())
     }
 

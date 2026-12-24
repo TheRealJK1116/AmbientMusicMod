@@ -183,6 +183,9 @@ class UpdatesAdapter(
                 updatesShardsTrackDataLoading.isVisible = false
             }
         }
+        val detail = shardsState.detailText(root.context)
+        updatesShardsDetail.text = detail
+        updatesShardsDetail.isVisible = detail.isNotEmpty()
         updatesShardsUpdate.setTextColor(accent)
         updatesShardsUpdate.overrideRippleColor(accent)
         updatesShardsViewTracks.setTextColor(accent)
@@ -214,6 +217,67 @@ class UpdatesAdapter(
         }
         whenResumed {
             updatesShardsCountryExtras.onClicked().collect { shards.onAdditionalCountriesClicked() }
+        }
+    }
+
+    /**
+     * The one line that says exactly where the update got to: which check step it stopped
+     * on, or what Now Playing is doing with the update it was handed.
+     *
+     * Ordering matters. A check that could not run must not render as "up to date" - that
+     * collapse is what hid the broken downloads - and a hand-off must stay visible after
+     * the index URL is written, because writing it immediately makes local == remote.
+     */
+    private fun ShardsRepository.ShardsState.detailText(context: android.content.Context): String {
+        val totalSteps = ShardsRepository.ShardCheckStep.values().size
+
+        //1. Whatever Now Playing is doing right now.
+        when(downloadState){
+            ShardsRepository.ShardDownloadState.DOWNLOADING -> {
+                return context.getString(R.string.updates_shards_detail_downloading, downloadCount)
+            }
+            ShardsRepository.ShardDownloadState.WAITING_FOR_NETWORK -> {
+                return context.getString(R.string.updates_shards_detail_waiting_network, downloadCount)
+            }
+            ShardsRepository.ShardDownloadState.WAITING_FOR_CHARGING -> {
+                return context.getString(R.string.updates_shards_detail_waiting_charging, downloadCount)
+            }
+            else -> {}
+        }
+
+        //2. A check that stopped early, with the step and reason.
+        if(checkResult is ShardsRepository.ShardCheckResult.Failed){
+            val failed = checkResult as ShardsRepository.ShardCheckResult.Failed
+            return context.getString(
+                R.string.updates_shards_detail_failed,
+                failed.step.ordinal + 1,
+                totalSteps,
+                context.getString(failed.step.label)
+            )
+        }
+
+        //3. The hand-off to Now Playing, and whether a download ever followed it.
+        updateRequest?.let { request ->
+            val time = android.text.format.DateFormat.getTimeFormat(context)
+                .format(java.util.Date(request.atMillis))
+            return if(request.downloadStarted){
+                context.getString(R.string.updates_shards_detail_requested_finished, time)
+            }else{
+                context.getString(R.string.updates_shards_detail_requested_no_download, time)
+            }
+        }
+
+        //4. A check that ran to completion.
+        return when(val result = checkResult){
+            is ShardsRepository.ShardCheckResult.Available -> context.getString(
+                R.string.updates_shards_detail_available,
+                totalSteps,
+                result.remote.versionCode.toString()
+            )
+            ShardsRepository.ShardCheckResult.UpToDate -> context.getString(
+                R.string.updates_shards_detail_uptodate, totalSteps
+            )
+            else -> context.getString(R.string.updates_shards_detail_not_checked)
         }
     }
 

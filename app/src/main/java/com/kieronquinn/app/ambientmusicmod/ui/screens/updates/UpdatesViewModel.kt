@@ -3,6 +3,7 @@ package com.kieronquinn.app.ambientmusicmod.ui.screens.updates
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kieronquinn.app.ambientmusicmod.components.navigation.ContainerNavigation
@@ -15,6 +16,7 @@ import com.kieronquinn.app.ambientmusicmod.repositories.DeviceConfigRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.SettingsRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardDownloadState
+import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardUpdateRequest
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardsState
 import com.kieronquinn.app.ambientmusicmod.repositories.UpdatesRepository
 import com.kieronquinn.app.ambientmusicmod.repositories.UpdatesRepository.UpdateState
@@ -117,6 +119,7 @@ class UpdatesViewModelImpl(
 ): UpdatesViewModel() {
 
     companion object {
+        private const val TAG = "UpdatesViewModel"
         private const val LINK_TWITTER = "https://kieronquinn.co.uk/redirect/AmbientMusicMod/twitter"
         private const val LINK_GITHUB = "https://kieronquinn.co.uk/redirect/AmbientMusicMod/github"
         private const val LINK_XDA = "https://kieronquinn.co.uk/redirect/AmbientMusicMod/xda"
@@ -135,15 +138,21 @@ class UpdatesViewModelImpl(
         emit(updatesRepository.getPAMUpdateState(ignoreCache = clearCache))
     }.flowOn(Dispatchers.IO)
 
-    private val downloadState = combine(
+    /**
+     * Live view of what Now Playing is doing: how many files it reports as active, and
+     * whether it is blocked on Wi-Fi or charging.
+     */
+    private data class DownloadProgress(val state: ShardDownloadState?, val count: Int)
+
+    private val downloadProgress = combine(
         shardsRepository.getCurrentDownloads(),
         deviceConfigRepository.superpacksRequireWiFi.asFlow(),
         deviceConfigRepository.superpacksRequireCharging.asFlow(),
         context.getNetworkCapabilities(),
         context.isCharging()
     ) { downloadCount, requireWifi, requireCharging, capabilities, charging ->
-        if(downloadCount == 0) return@combine null
-        when {
+        if(downloadCount == 0) return@combine DownloadProgress(null, 0)
+        val state = when {
             !capabilities.unmetered && capabilities.hasInternet && requireWifi -> {
                 ShardDownloadState.WAITING_FOR_NETWORK
             }
@@ -155,17 +164,29 @@ class UpdatesViewModelImpl(
             }
             else -> ShardDownloadState.DOWNLOADING
         }
+        DownloadProgress(state, downloadCount)
     }
+
+    private val updateRequestBus = MutableStateFlow<ShardUpdateRequest?>(null)
+    private var downloadSeenSinceRequest = false
+    private var lastAutoRequestedUrl: String? = null
 
     override val state = reloadBus.flatMapLatest {
         combine(
             getAmmState(it.second),
             getPamState(it.second),
-            downloadState,
-            automaticDatabaseUpdates.asFlow()
-        ) { amm, pam, download, automaticUpdates ->
+            downloadProgress,
+            automaticDatabaseUpdates.asFlow(),
+            updateRequestBus
+        ) { amm, pam, download, automaticUpdates, request ->
+            //Flips to true the moment Now Playing reports an active file, and stays true
+            //until the next request. That is what lets "never started" be told apart from
+            // "started and finished".
+            if(download.count > 0) downloadSeenSinceRequest = true
             val shards = shardsRepository.getShardsState(it.second).firstNotNull().apply {
-                downloadState = download
+                downloadState = download.state
+                downloadCount = download.count
+                updateRequest = request?.copy(downloadStarted = downloadSeenSinceRequest)
             }
             val supportsMultipleCountries = when(pam) {
                 is UpdateState.UpToDate -> {
@@ -178,11 +199,30 @@ class UpdatesViewModelImpl(
             }
             if(automaticUpdates && shards.updateAvailable && shards.remote != null){
                 //Automatically apply the update, this will trigger a download if possible
-                deviceConfigRepository.indexManifest.set(shards.remote.url)
+                requestShardUpdate(shards.remote.url, automatic = true)
             }
             State.Loaded(shards, amm, pam, automaticUpdates, supportsMultipleCountries)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, State.Loading)
+
+    /**
+     * Writes the index URL that tells Now Playing to download, and records that it happened.
+     * The card needs the record because writing the URL immediately makes local == remote,
+     * so without it the screen flips to "Up to date" and looks like nothing was attempted.
+     */
+    private fun requestShardUpdate(url: String, automatic: Boolean) {
+        //The automatic path re-runs on every emission of the state flow, so it must only
+        //act once per URL or it would loop on its own state change.
+        if(automatic && lastAutoRequestedUrl == url) return
+        lastAutoRequestedUrl = url
+        downloadSeenSinceRequest = false
+        updateRequestBus.value = ShardUpdateRequest(System.currentTimeMillis(), false)
+        Log.i(
+            TAG,
+            "${if(automatic) "Auto-handing" else "Handing"} music database update to Now Playing: $url"
+        )
+        deviceConfigRepository.indexManifest.set(url)
+    }
 
     override fun reload(clearCache: Boolean) {
         viewModelScope.launch {
@@ -192,8 +232,13 @@ class UpdatesViewModelImpl(
 
     override fun onShardsUpdateClicked(shardsState: ShardsState) {
         viewModelScope.launch {
-            val remoteUrl = shardsState.remote?.url ?: return@launch
-            deviceConfigRepository.indexManifest.set(remoteUrl)
+            val remoteUrl = shardsState.remote?.url ?: run {
+                //Previously this returned silently, so tapping Update with an unavailable
+                //manifest did nothing at all with no way to tell why.
+                Log.w(TAG, "Update tapped but no remote manifest: ${shardsState.checkResult}")
+                return@launch
+            }
+            requestShardUpdate(remoteUrl, automatic = false)
         }
     }
 

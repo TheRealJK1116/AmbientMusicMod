@@ -426,6 +426,25 @@
     <string name="updates_shards_status_waiting_for_wifi">Waiting for suitable Wi-Fi</string>
     <string name="updates_shards_status_waiting_for_charging">Waiting until device is charging</string>
 
+    <!-- Music database update progress: names the exact stage an update check reached, so a
+         failed check can be told apart from a database that is genuinely up to date. -->
+    <string name="updates_shards_detail_not_checked">Checking for updates…</string>
+    <string name="updates_shards_detail_checking">Checking… step %1$d of %2$d: %3$s</string>
+    <string name="updates_shards_detail_failed">Stopped at step %1$d of %2$d: %3$s</string>
+    <string name="updates_shards_detail_uptodate">All %1$d steps passed — database is up to date</string>
+    <string name="updates_shards_detail_available">All %1$d steps passed — version %2$s is ready to install</string>
+    <string name="updates_shards_detail_downloading">Downloading — %1$d files active</string>
+    <string name="updates_shards_detail_waiting_network">Waiting for Wi-Fi — %1$d files queued</string>
+    <string name="updates_shards_detail_waiting_charging">Waiting to charge — %1$d files queued</string>
+    <string name="updates_shards_detail_requested">Handed to Now Playing at %1$s</string>
+    <string name="updates_shards_detail_requested_no_download">Handed to Now Playing at %1$s — no download has started</string>
+    <string name="updates_shards_detail_requested_finished">Handed to Now Playing at %1$s — download finished</string>
+
+    <string name="updates_shards_step_fetch_manifest">fetching manifest</string>
+    <string name="updates_shards_step_verify_host">verifying download host</string>
+    <string name="updates_shards_step_parse_url">reading version details</string>
+    <string name="updates_shards_step_read_local">reading installed database</string>
+
     <string name="extra_country_picker_title">Additional Countries</string>
     <string name="extra_country_picker_header"><b>Warning:</b> Adding additional countries to the local database may slow down Ambient Music Mod and Now Playing, and may impact battery life.\n\n<b>This option is experimental, and makes use of a developer option in Now Playing. If you find changes do not apply, force stop Now Playing or reboot your device, then re-open Ambient Music Mod.</b></string>
     <string name="extra_country_picker_error">A maximum of 2 additional countries is allowed</string>
