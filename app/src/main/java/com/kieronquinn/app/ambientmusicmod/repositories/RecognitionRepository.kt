@@ -153,7 +153,14 @@ class RecognitionRepositoryImpl(
             callbackId?.let {
                 //We need to disconnect regardless, even if the flow scope has gone
                 GlobalScope.launch {
-                    getService()?.removeRecognitionCallback(it)
+                    try {
+                        getService()?.removeRecognitionCallback(it)
+                    } catch (e: Exception) {
+                        //Fire-and-forget with no CoroutineExceptionHandler of its own, so
+                        //a refused bind or a dead binder would otherwise take the process
+                        //down in the middle of tearing a callback down
+                        Log.w("RecognitionRepository", "Could not remove recognition callback", e)
+                    }
                 }
             }
         }
