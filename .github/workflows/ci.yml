@@ -33,8 +33,10 @@ jobs:
 
       - name: Assemble debug APK and run unit tests
         run: |
-          ./gradlew assembleDebug test --stacktrace > build.log 2>&1
-          status=$?
+          # `|| status=$?` matters: GitHub runs this with `bash -e`, so a bare
+          # failing command would exit before the status could be captured
+          status=0
+          ./gradlew assembleDebug test --stacktrace > build.log 2>&1 || status=$?
           if [ $status -ne 0 ]; then
             bash .github/scripts/report-gradle-failure.sh build.log "$status"
           fi
@@ -64,8 +66,8 @@ jobs:
 
       - name: Run Android Lint
         run: |
-          ./gradlew lintDebug --stacktrace > lint.log 2>&1
-          status=$?
+          status=0
+          ./gradlew lintDebug --stacktrace > lint.log 2>&1 || status=$?
           if [ $status -ne 0 ]; then
             bash .github/scripts/report-gradle-failure.sh lint.log "$status"
           fi
