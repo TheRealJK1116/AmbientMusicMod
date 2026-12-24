@@ -117,7 +117,9 @@ class UpdatesViewModelImpl(
     private val navigation: ContainerNavigation,
     private val deviceConfigRepository: DeviceConfigRepository,
     settingsRepository: SettingsRepository,
-    context: Context
+    //A property rather than a plain parameter: pamRxBytes() reads the package manager from
+    //a member function, and constructor parameters are not visible outside initialisers.
+    private val context: Context
 ): UpdatesViewModel() {
 
     companion object {
