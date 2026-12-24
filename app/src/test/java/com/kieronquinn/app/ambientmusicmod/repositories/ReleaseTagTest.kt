@@ -40,6 +40,32 @@ class ReleaseTagTest {
     }
 
     @Test
+    fun `amm hotfix tags are treated as releases`() {
+        //v2.5.0_01 is AMM's own hotfix convention. Filtering it out meant getCurrentRelease()
+        //could never return it, so the in-app updater never offered the hotfix to anyone.
+        assertTrue(isReleaseVersionTag("v2.5.0_01"))
+        assertTrue(isReleaseVersionTag("2.5.0_01"))
+        assertTrue(isReleaseVersionTag("2.5.0_1"))
+        //...while non-version tags stay filtered
+        assertFalse(isReleaseVersionTag("2.5.0_beta"))
+        assertFalse(isReleaseVersionTag("build-inputs"))
+    }
+
+    @Test
+    fun `hotfix tags order after the release they fix`() {
+        assertTrue(compareVersionTags("2.5.0_02", "2.5.0_01")!! > 0)
+        assertTrue(compareVersionTags("2.5.0_01", "2.5.0_02")!! < 0)
+        assertEquals(0, compareVersionTags("2.5.0_01", "2.5.0_01"))
+    }
+
+    @Test
+    fun `a hotfix release is offered as an update to the base release`() {
+        val release = githubRelease("2.5.0_01")
+        val state = decideUpdateState("2.5.0", 250L, release)
+        assertTrue(state is UpdatesRepository.UpdateState.UpdateAvailable)
+    }
+
+    @Test
     fun `version comparison orders correctly`() {
         assertTrue(compareVersionTags("1.3.6", "1.3.5")!! > 0)
         assertTrue(compareVersionTags("1.3.5", "1.3.6")!! < 0)
