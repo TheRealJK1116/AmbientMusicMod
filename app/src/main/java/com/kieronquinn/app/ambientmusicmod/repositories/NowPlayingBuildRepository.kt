@@ -340,7 +340,9 @@ class NowPlayingBuildRepositoryImpl(
         return toolchain.ensure(
             cacheDir = cacheDir,
             abi = primaryAbi(),
-            onProgress = { fraction -> progress(BuildStep.PROVISION_TOOLCHAIN, fraction * 0.9) },
+            onProgress = { fraction ->
+                progress(BuildStep.PROVISION_TOOLCHAIN, fraction * 0.9, "Provisioning toolchain")
+            },
             onLog = { line -> log(line) }
         )
     }

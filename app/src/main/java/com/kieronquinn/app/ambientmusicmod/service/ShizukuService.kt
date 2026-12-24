@@ -30,6 +30,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import rikka.shizuku.SystemServiceHelper
 import java.io.File
+import java.io.FileInputStream
 import java.util.*
 import java.util.concurrent.Executors
 import kotlin.system.exitProcess
@@ -496,22 +497,58 @@ class ShizukuService: IShellProxy.Stub() {
             try {
                 val builder = ProcessBuilder(command.toList())
                 if (!environment.isNullOrEmpty()) {
-                    builder.environment().putAll(environment)
+                    //ShellExec hands these over as "KEY=VALUE" entries, but ProcessBuilder
+                    //wants a map
+                    builder.environment().putAll(environment.associate { entry ->
+                        val separator = entry.indexOf('=')
+                        if (separator > 0) {
+                            entry.substring(0, separator) to entry.substring(separator + 1)
+                        } else {
+                            entry to ""
+                        }
+                    })
                 }
                 if (!workingDirectory.isNullOrEmpty()) {
                     builder.directory(File(workingDirectory))
                 }
                 //Merge stderr into stdout so ordering is preserved in the log
                 builder.redirectErrorStream(true)
-                if (stdin != null) {
-                    builder.redirectInput(stdin.fileDescriptor)
-                }
                 val process = builder.start()
-                //The child holds its own dup from redirectInput - drop ours so it can't leak
-                try {
-                    stdin?.close()
-                } catch (e: Exception) {
-                    //No-op
+                val source = stdin
+                if (source != null) {
+                    //ProcessBuilder can only redirect stdin from a path, not from the pipe
+                    //the caller handed us, so pump the read-end into the child ourselves.
+                    //Closing the child's stdin once the source runs dry is what tells tools
+                    //like `cat` that there is no more input.
+                    val childStdin = process.outputStream
+                    Thread {
+                        try {
+                            FileInputStream(source.fileDescriptor).use { it.copyTo(childStdin) }
+                        } catch (e: Exception) {
+                            //Caller went away or the child exited first - closing below is
+                            //still the correct signal in both cases
+                        } finally {
+                            try {
+                                childStdin.close()
+                            } catch (e: Exception) {
+                                //No-op
+                            }
+                            try {
+                                source.close()
+                            } catch (e: Exception) {
+                                //No-op
+                            }
+                        }
+                    }.apply {
+                        isDaemon = true
+                        start()
+                    }
+                } else {
+                    try {
+                        process.outputStream.close()
+                    } catch (e: Exception) {
+                        //No-op
+                    }
                 }
                 process.inputStream.use { input ->
                     input.copyTo(out)

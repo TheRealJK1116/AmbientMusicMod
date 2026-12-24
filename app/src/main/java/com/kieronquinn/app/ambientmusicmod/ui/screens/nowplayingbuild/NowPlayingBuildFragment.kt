@@ -8,7 +8,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.core.content.res.ColorStateListCompat
+import android.content.res.ColorStateList
 import androidx.core.view.isVisible
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.kieronquinn.app.ambientmusicmod.R
@@ -72,7 +72,7 @@ class NowPlayingBuildFragment: BoundFragment<FragmentNowPlayingBuildBinding>(
             nowPlayingBuildActionGenerated
         ).forEach { button ->
             button.setTextColor(accent)
-            button.strokeColor = ColorStateListCompat.valueOf(accent)
+            button.strokeColor = ColorStateList.valueOf(accent)
         }
         nowPlayingBuildProgress.applyMonet()
     }
