@@ -434,6 +434,9 @@
     <string name="updates_shards_detail_uptodate">All %1$d steps passed — database is up to date</string>
     <string name="updates_shards_detail_available">All %1$d steps passed — version %2$s is ready to install</string>
     <string name="updates_shards_detail_downloading">Downloading — %1$d files active</string>
+    <string name="updates_shards_detail_downloading_progress">Downloading — %1$s / %2$s · %3$s · %4$s</string>
+    <string name="updates_shards_detail_downloading_bytes">Downloading — %1$s · %2$s</string>
+    <string name="updates_shards_detail_downloading_stalled">Downloading — stalled, no data for %1$s</string>
     <string name="updates_shards_detail_waiting_network">Waiting for Wi-Fi — %1$d files queued</string>
     <string name="updates_shards_detail_waiting_charging">Waiting to charge — %1$d files queued</string>
     <string name="updates_shards_detail_requested">Handed to Now Playing at %1$s</string>

@@ -9,6 +9,8 @@ import com.google.gson.Gson
 import com.kieronquinn.app.ambientmusicmod.R
 import com.kieronquinn.app.ambientmusicmod.model.shards.CachedShardManifest
 import com.kieronquinn.app.ambientmusicmod.model.shards.ShardManifest
+import com.kieronquinn.app.ambientmusicmod.model.shards.ShardPackManifest
+import com.kieronquinn.app.ambientmusicmod.model.shards.totalBytesFor
 import com.kieronquinn.app.ambientmusicmod.providers.ShardsProvider
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.LocalShardsState
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.RemoteShardsState
@@ -17,12 +19,12 @@ import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardCh
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardCountry
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardsState
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.contentReceiverAsFlow
-import com.kieronquinn.app.ambientmusicmod.utils.extensions.contentResolverAsTFlow
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.isArmv7
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.map
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.safeQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -35,6 +37,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import retrofit2.Call
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -92,6 +96,20 @@ interface ShardsRepository {
         val checkResult: ShardCheckResult = ShardCheckResult.NotChecked,
         /** Number of files Now Playing reports as actively downloading. */
         var downloadCount: Int = 0,
+        /**
+         * Bytes the active download has to move, read from the shard pack manifest, or -1
+         * when it could not be determined. Now Playing's provider only reports how many
+         * downloads are active, so this is the only way to show a real percentage.
+         */
+        var downloadTotalBytes: Long = -1,
+        /** Bytes received so far, or -1 when the platform will not report them. */
+        var downloadedBytes: Long = -1,
+        /** Average transfer rate since the download started, or -1 when unknown. */
+        var downloadRate: Long = -1,
+        /** How long the current download has been running, or -1 when not downloading. */
+        var downloadElapsed: Long = -1,
+        /** True when a download is active but no bytes have arrived for a while. */
+        var downloadStalled: Boolean = false,
         /** Set once the update has been handed to Now Playing; tracks whether it ever started. */
         var updateRequest: ShardUpdateRequest? = null
     )
@@ -244,7 +262,7 @@ class ShardsRepositoryImpl(
         .map { System.currentTimeMillis() }
         .stateIn(scope, SharingStarted.Eagerly, System.currentTimeMillis())
 
-    override fun getCurrentDownloads() = context.contentResolverAsTFlow(URI_DOWNLOAD_STATE) {
+    private fun queryActiveDownloads(): Int {
         val cursor = contentResolver.safeQuery(
             URI_DOWNLOAD_STATE, null, null, null, null
         )
@@ -252,13 +270,36 @@ class ShardsRepositoryImpl(
             //Indistinguishable from "no downloads" to the UI, so at least make it visible
             //in logcat when Now Playing's provider cannot be reached at all.
             Log.w(TAG, "Could not query Now Playing download state - provider unavailable")
-            return@contentResolverAsTFlow 0
+            return 0
         }
-        val count = cursor.map {
-            it.getInt(0)
-        }.firstOrNull() ?: 0
-        count.also {
+        return try {
+            cursor.map {
+                it.getInt(0)
+            }.firstOrNull() ?: 0
+        } finally {
             cursor.close()
+        }
+    }
+
+    /**
+     * How many downloads Now Playing reports as active.
+     *
+     * The provider only notifies when that *number* changes - never as bytes arrive - so
+     * relying on the observer alone would leave the UI frozen on the same count for the
+     * entire download, which reads as a stall even when data is flowing. Polling while a
+     * download is active keeps elapsed time and transfer rate moving.
+     */
+    override fun getCurrentDownloads(): Flow<Int> = flow {
+        var last = -1
+        while(true) {
+            val current = queryActiveDownloads()
+            //Always emit a change; while downloading, emit every tick regardless so the
+            //caller can recompute elapsed time and rate against an unchanged count.
+            if(current != last || current > 0){
+                last = current
+                emit(current)
+            }
+            delay(if(current > 0) 1000L else 5000L)
         }
     }.flowOn(Dispatchers.IO)
 
@@ -377,6 +418,48 @@ class ShardsRepositoryImpl(
         }
     }
 
+    private var cachedDownloadTotal: Pair<String, Long>? = null
+
+    /**
+     * Sums the compressed size of the packs this device will fetch, so the UI can show a
+     * real percentage. Now Playing's provider only reports how many downloads are active -
+     * never how far along they are - so the pack manifest is the only source of a total.
+     *
+     * Returns -1 when the total could not be worked out, which leaves the bar indeterminate
+     * rather than showing a number that would be wrong.
+     */
+    private suspend fun fetchDownloadTotalBytes(
+        indexUrl: String,
+        countries: List<ShardCountry>
+    ): Long = withContext(Dispatchers.IO) {
+        cachedDownloadTotal?.let { if(it.first == indexUrl) return@withContext it.second }
+        //Stored as "<versionCode>:<url>"; the version prefix is not part of the URL.
+        val url = indexUrl.substringAfter(':', "").takeIf { it.startsWith("http") } ?: indexUrl
+        val json = try {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            connection.inputStream.use { it.readBytes().decodeToString() }
+        }catch (e: Exception){
+            Log.w(TAG, "Could not read the shard pack manifest: ${e.message}")
+            return@withContext -1L
+        }
+        val total = try {
+            gson.fromJson(json, ShardPackManifest::class.java)
+                ?.totalBytesFor(countries.map { it.code })
+        }catch (e: Exception){
+            Log.w(TAG, "Could not parse the shard pack manifest: ${e.message}")
+            null
+        }
+        if(total == null){
+            Log.w(TAG, "No shard pack total available for ${countries.map { it.code }}")
+            return@withContext -1L
+        }
+        Log.i(TAG, "Shard pack download total is $total bytes")
+        cachedDownloadTotal = indexUrl to total
+        total
+    }
+
     private fun getRemoteShards(ignoreCache: Boolean): Flow<ShardCheckResult> = flow {
         //Step 1 of 4: get a manifest, preferring the on-disk cache. Bound through a `when`
         //rather than an `if (is Failed) return`, so the success branch is typed explicitly
@@ -451,11 +534,17 @@ class ShardsRepositoryImpl(
                 }
                 else -> result
             }
+            //The pack manifest is only worth fetching when there is a remote to fetch, and
+            //it is cached by URL so a reload does not repeat the request.
+            val totalBytes = available?.let {
+                fetchDownloadTotalBytes(it.url, local.selectedCountries)
+            } ?: -1L
             ShardsState(
                 local = local,
                 remote = available,
                 updateAvailable = available != null && local.versionCode != available.versionCode,
-                checkResult = checkResult
+                checkResult = checkResult,
+                downloadTotalBytes = totalBytes
             )
         }.first())
     }

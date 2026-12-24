@@ -3,9 +3,11 @@ package com.kieronquinn.app.ambientmusicmod.ui.screens.updates
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.TrafficStats
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kieronquinn.app.ambientmusicmod.PACKAGE_NAME_PAM
 import com.kieronquinn.app.ambientmusicmod.components.navigation.ContainerNavigation
 import com.kieronquinn.app.ambientmusicmod.components.navigation.RootNavigation
 import com.kieronquinn.app.ambientmusicmod.model.settings.BaseSettingsItem
@@ -142,7 +144,40 @@ class UpdatesViewModelImpl(
      * Live view of what Now Playing is doing: how many files it reports as active, and
      * whether it is blocked on Wi-Fi or charging.
      */
-    private data class DownloadProgress(val state: ShardDownloadState?, val count: Int)
+    /**
+     * Live view of what Now Playing is doing: how many files it reports as active, how many
+     * bytes have actually arrived, and whether data is still moving.
+     *
+     * The provider only reports the *number* of active downloads, so bytes come from
+     * Now Playing's own network counters instead. Those are what turn "1 files active"
+     * - which looks identical whether the download is flying or frozen - into a real
+     * percentage, a transfer rate, and an explicit stall.
+     */
+    private data class DownloadProgress(
+        val state: ShardDownloadState?,
+        val count: Int,
+        val downloadedBytes: Long,
+        val bytesPerSecond: Long,
+        val elapsedMillis: Long,
+        val stalled: Boolean
+    )
+
+    private var downloadStartedAt: Long? = null
+    private var baselineRxBytes: Long = -1
+    private var lastRxBytes: Long = -1
+    private var lastRxChangeAt: Long = 0
+
+    /**
+     * Bytes Now Playing has received, or -1 when the platform will not report per-app
+     * counters. Never treated as zero: an unsupported device must fall back to an
+     * indeterminate bar rather than a progress line stuck at 0%.
+     */
+    private fun pamRxBytes(): Long = try {
+        val uid = context.packageManager.getApplicationInfo(PACKAGE_NAME_PAM, 0).uid
+        TrafficStats.getUidRxBytes(uid)
+    }catch (e: Exception){
+        -1L
+    }
 
     private val downloadProgress = combine(
         shardsRepository.getCurrentDownloads(),
@@ -151,7 +186,14 @@ class UpdatesViewModelImpl(
         context.getNetworkCapabilities(),
         context.isCharging()
     ) { downloadCount, requireWifi, requireCharging, capabilities, charging ->
-        if(downloadCount == 0) return@combine DownloadProgress(null, 0)
+        if(downloadCount == 0){
+            //Clear the baseline so the next download starts measuring from a clean point.
+            downloadStartedAt = null
+            baselineRxBytes = -1
+            lastRxBytes = -1
+            lastRxChangeAt = 0
+            return@combine DownloadProgress(null, 0, -1, -1, -1, false)
+        }
         val state = when {
             !capabilities.unmetered && capabilities.hasInternet && requireWifi -> {
                 ShardDownloadState.WAITING_FOR_NETWORK
@@ -164,7 +206,28 @@ class UpdatesViewModelImpl(
             }
             else -> ShardDownloadState.DOWNLOADING
         }
-        DownloadProgress(state, downloadCount)
+        val now = System.currentTimeMillis()
+        val rx = pamRxBytes()
+        if(downloadStartedAt == null){
+            downloadStartedAt = now
+            baselineRxBytes = rx
+            lastRxBytes = rx
+            lastRxChangeAt = now
+        }
+        val elapsed = now - (downloadStartedAt ?: now)
+        val downloaded = if(baselineRxBytes >= 0 && rx >= 0){
+            (rx - baselineRxBytes).coerceAtLeast(0L)
+        }else -1L
+        val rate = if(downloaded >= 0 && elapsed > 0){
+            downloaded * 1000L / elapsed
+        }else -1L
+        //No new bytes for 15s while a download is still reported as active is a stall.
+        val stalled = rx >= 0 && rx == lastRxBytes && (now - lastRxChangeAt) > 15_000L
+        if(rx >= 0 && rx != lastRxBytes){
+            lastRxBytes = rx
+            lastRxChangeAt = now
+        }
+        DownloadProgress(state, downloadCount, downloaded, rate, elapsed, stalled)
     }
 
     private val updateRequestBus = MutableStateFlow<ShardUpdateRequest?>(null)
@@ -186,6 +249,10 @@ class UpdatesViewModelImpl(
             val shards = shardsRepository.getShardsState(it.second).firstNotNull().apply {
                 downloadState = download.state
                 downloadCount = download.count
+                downloadedBytes = download.downloadedBytes
+                downloadRate = download.bytesPerSecond
+                downloadElapsed = download.elapsedMillis
+                downloadStalled = download.stalled
                 updateRequest = request?.copy(downloadStarted = downloadSeenSinceRequest)
             }
             val supportsMultipleCountries = when(pam) {
