@@ -1,6 +1,8 @@
 package com.kieronquinn.app.ambientmusicmod.ui.screens.updates
 
+import android.content.Context
 import android.content.res.ColorStateList
+import android.text.format.Formatter
 import android.view.ViewGroup
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isVisible
@@ -24,6 +26,7 @@ import com.kieronquinn.app.ambientmusicmod.utils.extensions.onClicked
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.whenResumed
 import com.kieronquinn.monetcompat.extensions.views.applyMonet
 import com.kieronquinn.monetcompat.extensions.views.overrideRippleColor
+import java.util.Locale
 
 class UpdatesAdapter(
     recyclerView: LifecycleAwareRecyclerView,
@@ -183,6 +186,9 @@ class UpdatesAdapter(
                 updatesShardsTrackDataLoading.isVisible = false
             }
         }
+        if(shardsState.downloadState != null){
+            configureDownloadBar(shardsState)
+        }
         val detail = shardsState.detailText(root.context)
         updatesShardsDetail.text = detail
         updatesShardsDetail.isVisible = detail.isNotEmpty()
@@ -228,13 +234,71 @@ class UpdatesAdapter(
      * collapse is what hid the broken downloads - and a hand-off must stay visible after
      * the index URL is written, because writing it immediately makes local == remote.
      */
+    /**
+     * Switches the loading bar to a real percentage when byte counts are available, and
+     * leaves it indeterminate otherwise - an honest spinner beats a bar that lies about
+     * how far along a download is.
+     */
+    private fun ItemUpdatesShardsBinding.configureDownloadBar(
+        shardsState: ShardsRepository.ShardsState
+    ) {
+        val total = shardsState.downloadTotalBytes
+        val done = shardsState.downloadedBytes
+        val determinate = total > 0 && done >= 0
+        updatesShardsTrackDataLoading.isIndeterminate = !determinate
+        if(determinate){
+            updatesShardsTrackDataLoading.progress =
+                ((done * 100) / total).toInt().coerceIn(0, 100)
+        }
+    }
+
+    private fun formatDuration(millis: Long): String {
+        if(millis <= 0) return "0:00"
+        val totalSeconds = millis / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if(hours > 0){
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        }else{
+            String.format(Locale.US, "%d:%02d", minutes, seconds)
+        }
+    }
+
+    private fun Context.formatBytes(bytes: Long): String {
+        if(bytes < 0) return "—"
+        return Formatter.formatFileSize(this, bytes)
+    }
+
     private fun ShardsRepository.ShardsState.detailText(context: android.content.Context): String {
         val totalSteps = ShardsRepository.ShardCheckStep.values().size
 
-        //1. Whatever Now Playing is doing right now.
+        //1. Whatever Now Playing is doing right now. Reported with real byte counts where
+        //the platform supplies them, because "1 files active" looks identical whether the
+        //download is flying or frozen.
         when(downloadState){
             ShardsRepository.ShardDownloadState.DOWNLOADING -> {
-                return context.getString(R.string.updates_shards_detail_downloading, downloadCount)
+                return when {
+                    downloadStalled -> context.getString(
+                        R.string.updates_shards_detail_downloading_stalled,
+                        formatDuration(downloadElapsed)
+                    )
+                    downloadedBytes >= 0 && downloadTotalBytes > 0 -> context.getString(
+                        R.string.updates_shards_detail_downloading_progress,
+                        context.formatBytes(downloadedBytes),
+                        context.formatBytes(downloadTotalBytes),
+                        context.formatBytes(downloadRate) + "/s",
+                        formatDuration(downloadElapsed)
+                    )
+                    downloadedBytes >= 0 -> context.getString(
+                        R.string.updates_shards_detail_downloading_bytes,
+                        context.formatBytes(downloadedBytes),
+                        formatDuration(downloadElapsed)
+                    )
+                    else -> context.getString(
+                        R.string.updates_shards_detail_downloading, downloadCount
+                    )
+                }
             }
             ShardsRepository.ShardDownloadState.WAITING_FOR_NETWORK -> {
                 return context.getString(R.string.updates_shards_detail_waiting_network, downloadCount)
