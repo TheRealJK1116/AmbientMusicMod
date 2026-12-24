@@ -39,6 +39,7 @@ jobs:
           ./gradlew assembleDebug test --stacktrace > build.log 2>&1 || status=$?
           if [ $status -ne 0 ]; then
             bash .github/scripts/report-gradle-failure.sh build.log "$status"
+            bash .github/scripts/report-aidl-stderr.sh build.log
           fi
           exit $status
 

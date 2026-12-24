@@ -14,18 +14,18 @@ status="${2:-unknown}"
 
 excerpt="$(
   {
-    grep -m1 -A40 'What went wrong' "$log" || true
+    # Diagnostics first: GitHub caps annotations at 4096 characters, and a
+    # Gradle stack trace would otherwise consume the whole budget.
+    grep -m10 -E '\.aidl:[0-9]+|syntax error|unexpected|unknown annotation|unrecognized|error:' "$log" || true
     echo '---'
-    grep -m1 -A8 -B2 '^e: ' "$log" || true
+    grep -m1 -A12 'What went wrong' "$log" || true
     echo '---'
-    grep -m8 -E 'Execution failed for task|Could not resolve|Caused by:|error: |FAILURE:' "$log" || true
-    echo '--- compiler diagnostics ---'
-    # aidl/javac/kotlinc put their real message on a line of its own, which the
-    # AGP ProcessException above does not always include
-    grep -m10 -E '\.aidl:[0-9]+|syntax error|unexpected|unknown annotation|not a valid|unrecognized' "$log" || true
-    echo '--- tail of log ---'
-    tail -60 "$log"
-  } | head -220
+    grep -m1 -A6 -B1 '^e: ' "$log" || true
+    echo '---'
+    grep -m6 -E 'Execution failed for task|Could not resolve|FAILURE:' "$log" || true
+    echo '--- tail of log (stack frames dropped) ---'
+    grep -v -E '^[[:space:]]+at ' "$log" | tail -40
+  } | head -160
 )"
 
 # Workflow commands are single-line: the entire message must ride on the line
