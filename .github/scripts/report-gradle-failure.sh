@@ -24,10 +24,10 @@ excerpt="$(
   } | head -90
 )"
 
-# Workflow commands are single-line: newlines become %0A, carriage returns go
-# away, and a stray sequence could otherwise truncate the message.
+# Workflow commands are single-line: the entire message must ride on the line
+# that follows `::error::`, so newlines become %0A and carriage returns go away.
 excerpt="${excerpt//$'\r'/}"
 excerpt="${excerpt//$'\n'/%0A}"
 
-printf '::error::Gradle exited with code %s\n%s\n' "$status" "$excerpt"
+printf '::error::%s\n' "Gradle exited with code $status%0A$excerpt"
 exit 0
