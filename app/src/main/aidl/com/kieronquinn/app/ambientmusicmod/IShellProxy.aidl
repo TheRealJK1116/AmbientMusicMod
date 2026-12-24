@@ -66,7 +66,7 @@ interface IShellProxy {
         in String[] command,
         in String[] environment,
         String workingDirectory,
-        @nullable ParcelFileDescriptor stdin
+        in ParcelFileDescriptor stdin
     ) = 23;
 
     void destroy() = 16777114;
