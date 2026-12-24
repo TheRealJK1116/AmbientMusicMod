@@ -12,6 +12,8 @@ import com.kieronquinn.app.ambientmusicmod.model.shards.ShardManifest
 import com.kieronquinn.app.ambientmusicmod.providers.ShardsProvider
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.LocalShardsState
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.RemoteShardsState
+import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardCheckResult
+import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardCheckStep
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardCountry
 import com.kieronquinn.app.ambientmusicmod.repositories.ShardsRepository.ShardsState
 import com.kieronquinn.app.ambientmusicmod.utils.extensions.contentReceiverAsFlow
