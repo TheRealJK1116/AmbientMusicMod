@@ -10,9 +10,6 @@ jobs:
   build-test:
     name: Build & unit tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,18 +32,7 @@ jobs:
         run: yes | sdkmanager "platforms;android-36" || true
 
       - name: Assemble debug APK and run unit tests
-        continue-on-error: true
-        run: ./gradlew assembleDebug test --stacktrace > /tmp/gradle.log 2>&1
-
-      - name: Surface build log (diagnostics)
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "---- extracted errors ----"
-          grep -nE "^e: |^w: |error:|Exception in|what went wrong|\* What|FAILURE|Unresolved|Cannot|incompatible|cannot be|expected |required " /tmp/gradle.log | tail -n 150 > /tmp/err.txt
-          cat /tmp/err.txt
-          gh pr comment 2 --body "$(printf '### Build errors (extracted)\n\n\`\`\`\n'; cat /tmp/err.txt; printf '\`\`\`\n')" || true
+        run: ./gradlew assembleDebug test --stacktrace
 
   lint:
     name: Android Lint (informational)
