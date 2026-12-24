@@ -22,7 +22,7 @@ def hasValidKeystore = keystoreStoreFilePath != null && !keystoreStoreFilePath.t
         file(keystoreStoreFilePath).exists()
 
 android {
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.kieronquinn.app.ondemandoverlay"

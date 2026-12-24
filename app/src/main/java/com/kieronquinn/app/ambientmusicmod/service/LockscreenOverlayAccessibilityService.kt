@@ -160,7 +160,10 @@ class LockscreenOverlayAccessibilityService : LifecycleAccessibilityService() {
         override fun handleMessage(msg: Message) {
             super.handleMessage(msg)
             whenCreated {
-                lockscreenOverlayState.emit(msg.obj as OverlayState)
+                //Safe cast: an unexpected/empty payload must not crash the accessibility
+                //service (system-critical) — guard instead of throwing (C2).
+                val state = msg.obj as? OverlayState ?: return@whenCreated
+                lockscreenOverlayState.emit(state)
             }
         }
     }

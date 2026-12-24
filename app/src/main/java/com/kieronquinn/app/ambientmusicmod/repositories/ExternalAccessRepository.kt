@@ -1,6 +1,7 @@
 package com.kieronquinn.app.ambientmusicmod.repositories
 
 import android.content.Intent
+import android.util.Log
 import com.kieronquinn.app.ambientmusicmod.repositories.RecognitionRepository.RecognitionState
 import com.kieronquinn.app.ambientmusicmod.repositories.RemoteSettingsRepository.SettingsState
 import com.kieronquinn.app.ambientmusicmod.service.AmbientMusicModForegroundService
@@ -8,7 +9,8 @@ import com.kieronquinn.app.ambientmusicmod.utils.extensions.firstNotNull
 import com.kieronquinn.app.pixelambientmusic.model.SettingsStateChange
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
 
 /**
  * External access token check, extracted for unit testing.
@@ -21,8 +23,12 @@ internal fun verifyExternalAccessToken(
     provided: String?
 ): Boolean {
     if(!required) return true
-    if(provided == null) return false
-    return expected == provided
+    if(provided == null || expected == null) return false
+    //Constant-time comparison to avoid a timing side-channel leaking the access token.
+    return MessageDigest.isEqual(
+        expected.toByteArray(Charsets.UTF_8),
+        provided.toByteArray(Charsets.UTF_8)
+    )
 }
 
 interface ExternalAccessRepository {
@@ -89,18 +95,24 @@ class ExternalAccessRepositoryImpl(
     }
 
     private suspend fun isEnabled(): Boolean? {
-        return withTimeout(5000L) {
+        return withTimeoutOrNull(5000L) {
             val remote = settings.getRemoteSettings().firstNotNull()
-            if(remote !is SettingsState.Available) return@withTimeout null
+            if(remote !is SettingsState.Available) return@withTimeoutOrNull null
             remote.mainEnabled
+        } ?: run {
+            Log.w("ExternalAccessRepository", "Timed out reading remote settings for external access request")
+            null
         }
     }
 
     private suspend fun isOnDemandEnabled(): Boolean? {
-        return withTimeout(5000L) {
+        return withTimeoutOrNull(5000L) {
             val remote = settings.getRemoteSettings().firstNotNull()
-            if(remote !is SettingsState.Available) return@withTimeout null
+            if(remote !is SettingsState.Available) return@withTimeoutOrNull null
             remote.onDemandCapable && remote.onDemandEnabled
+        } ?: run {
+            Log.w("ExternalAccessRepository", "Timed out reading remote settings for on-demand external access request")
+            null
         }
     }
 

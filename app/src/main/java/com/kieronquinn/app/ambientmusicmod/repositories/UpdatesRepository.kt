@@ -60,8 +60,12 @@ interface UpdatesRepository {
 
 /**
  * Pure decision logic for the update state machine, extracted for unit testing.
- * Note: any difference in the remote tag counts as an update, including a lower
- * remote tag (known issue I5 — documented, not yet fixed).
+ *
+ * Fixes I5: a remote version is only treated as an "update" when it is actually *newer*
+ * than the local version (semantic tag comparison). Previously any tag difference counted
+ * as an update, so a lower remote tag (e.g. after a downgrade or mis-sorted release) was
+ * wrongly offered. Prereleases are filtered out before reaching this function (see
+ * [GitHubProvider.getCurrentRelease]).
  */
 internal fun decideUpdateState(
     localVersion: String?,
@@ -71,13 +75,24 @@ internal fun decideUpdateState(
     val remoteVersion = remoteRelease?.tag
     return when {
         localVersion != null && localVersionCode != null && remoteRelease != null &&
-                remoteVersion != null && remoteVersion != localVersion -> {
-            UpdateState.UpdateAvailable(
-                localVersion,
-                localVersionCode,
-                remoteVersion,
-                remoteRelease
-            )
+                remoteVersion != null -> {
+            if (remoteVersion == localVersion) {
+                UpdateState.UpToDate(localVersion, localVersionCode)
+            } else {
+                val isNewer = compareVersionTags(remoteVersion, localVersion)
+                    ?.let { it > 0 } ?: (remoteVersion != localVersion)
+                if (isNewer) {
+                    UpdateState.UpdateAvailable(
+                        localVersion,
+                        localVersionCode,
+                        remoteVersion,
+                        remoteRelease
+                    )
+                } else {
+                    //Remote is older/equal (or unparseable and equal string) — not an update.
+                    UpdateState.UpToDate(localVersion, localVersionCode)
+                }
+            }
         }
         localVersion == null && remoteRelease !=  null && remoteVersion != null -> {
             UpdateState.NotInstalled(remoteVersion, remoteRelease)
@@ -90,6 +105,22 @@ internal fun decideUpdateState(
         }
         else -> UpdateState.FailedToFetchInitial
     }
+}
+
+/**
+ * Compares two dotted-numeric version tags (e.g. "1.2.3", "v2.4"), returning a negative,
+ * zero or positive value. Returns null when either tag isn't a parseable dotted-numeric
+ * version (so callers can fall back to a simpler comparison).
+ */
+private fun compareVersionTags(a: String, b: String): Int? {
+    val pa = a.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
+    val pb = b.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
+    if (pa.isEmpty() || pb.isEmpty() || pa.size != pb.size) return null
+    for (i in pa.indices) {
+        val c = pa[i].compareTo(pb[i])
+        if (c != 0) return c
+    }
+    return 0
 }
 
 class UpdatesRepositoryImpl(
@@ -197,7 +228,8 @@ class UpdatesRepositoryImpl(
         }catch (e: Exception){
             null
         } ?: return null
-        return releases.firstOrNull()
+        //I5: never treat a prerelease as a stable update.
+        return releases.firstOrNull { it.prerelease != true }
     }
 
     private fun getUpdateCache(repository: String): GitHubRelease? {

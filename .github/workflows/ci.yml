@@ -26,10 +26,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Install Android SDK platform 35
+      - name: Install Android SDK platform 36
         # Best-effort — AGP auto-downloads missing components when licenses are
         # accepted (which they are on GitHub-hosted runners)
-        run: yes | sdkmanager "platforms;android-35" || true
+        run: yes | sdkmanager "platforms;android-36" || true
 
       - name: Assemble debug APK and run unit tests
         run: ./gradlew assembleDebug test --stacktrace
@@ -53,8 +53,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Install Android SDK platform 35
-        run: yes | sdkmanager "platforms;android-35" || true
+      - name: Install Android SDK platform 36
+        run: yes | sdkmanager "platforms;android-36" || true
 
       - name: Run Android Lint
         run: ./gradlew lintDebug --stacktrace

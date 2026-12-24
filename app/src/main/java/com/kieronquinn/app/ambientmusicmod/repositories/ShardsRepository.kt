@@ -180,7 +180,7 @@ class ShardsRepositoryImpl(
     }.flowOn(Dispatchers.IO)
 
     override suspend fun isUpdateAvailable(clearCache: Boolean): Boolean = withContext(Dispatchers.IO) {
-        val localShard = deviceConfigRepository.indexManifest.get().getUrlData()
+        val localShard = deviceConfigRepository.indexManifest.get().getUrlData() ?: return@withContext false
         val remoteShard = getRemoteShards(clearCache).first()
         remoteShard != null && remoteShard.versionCode != localShard.first
     }
@@ -239,7 +239,9 @@ class ShardsRepositoryImpl(
             .filterNot { it == primaryCountry }
             .distinct()
         val trackCount = getDatabaseTracksCount()
-        val urlData = index.getUrlData()
+        //A corrupt stored index URL degrades to a neutral default rather than crashing the
+        //shards screen (C1).
+        val urlData = index.getUrlData() ?: Pair(-1, LocalDateTime.now())
         LocalShardsState(
             urlData.first,
             urlData.second,
@@ -271,13 +273,28 @@ class ShardsRepositoryImpl(
             emit(null)
             return@flow
         }
-        val urlData = shards.url.getUrlData()
+        //I6: only trust manifests served from the expected Google Storage host. A manifest
+        //pointing elsewhere (tampered/MITM) must not be acted on.
+        if(!shards.url.isTrustedShardsHost()){
+            emit(null)
+            return@flow
+        }
+        val urlData = shards.url.getUrlData() ?: run {
+            emit(null)
+            return@flow
+        }
         emit(RemoteShardsState(
             urlData.first,
             urlData.second,
             shards.url
         ))
     }.flowOn(Dispatchers.IO)
+
+    private fun String.isTrustedShardsHost(): Boolean {
+        return runCatching {
+            Uri.parse(this).host == "storage.googleapis.com"
+        }.getOrDefault(false)
+    }
 
     private fun ShardsProvider.getCompatibleShardsManifest(): Call<ShardManifest> {
         return if (isArmv7) {
@@ -296,18 +313,24 @@ class ShardsRepositoryImpl(
         }.first())
     }
 
-    private fun String.getUrlData(): Pair<Int, LocalDateTime> {
-        val result = parseShardsUrl() ?: throw RuntimeException("Invalid index URL: $this")
-        val version = result.groupValues[1].toInt()
-        val date = result.groupValues[2]
-        val time = result.groupValues[3]
-        val parsedDate = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
-            .withZone(ZoneId.systemDefault())
-            .parse(date + time)
-        val localDate = Instant.from(parsedDate).let {
-            LocalDateTime.ofInstant(it, ZoneId.systemDefault())
+    private fun String.getUrlData(): Pair<Int, LocalDateTime>? {
+        val result = parseShardsUrl() ?: return null
+        return try {
+            val version = result.groupValues[1].toInt()
+            val date = result.groupValues[2]
+            val time = result.groupValues[3]
+            val parsedDate = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+                .withZone(ZoneId.systemDefault())
+                .parse(date + time)
+            val localDate = Instant.from(parsedDate).let {
+                LocalDateTime.ofInstant(it, ZoneId.systemDefault())
+            }
+            Pair(version, localDate)
+        } catch (e: Exception) {
+            //A corrupt/stale stored manifest URL should never crash the updater (C1);
+            //callers fall back to "no update" / a neutral default instead.
+            null
         }
-        return Pair(version, localDate)
     }
 
     private fun String.parseShardsUrl(): MatchResult? {

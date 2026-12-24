@@ -104,7 +104,9 @@ class AmbientMusicModForegroundService: LifecycleService() {
             if (restart) {
                 context.stopService(intent)
             }
-            context.startService(intent)
+            //Use startForegroundService so the service is correctly tracked as a foreground
+            //service even if started from a background context (I8).
+            context.startForegroundService(intent)
         }
 
         fun sendManualRecognition(state: RecognitionState.Recognised){
@@ -323,7 +325,10 @@ class AmbientMusicModForegroundService: LifecycleService() {
             whenCreated {
                 when(MessageType.values().firstOrNull { it.ordinal == msg.what }) {
                     MessageType.RECOGNITION -> {
-                        val state = msg.obj as RecognitionState.Recognised
+                        //Safe cast: only RecognitionState.Recognised is ever posted here, but
+                        //guard against a malformed/empty message instead of crashing (I10).
+                        val state = msg.obj as? RecognitionState.Recognised
+                            ?: return@whenCreated
                         recognitionState.emit(state)
                     }
                     MessageType.TRIGGER_IMMEDIATE -> {

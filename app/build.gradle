@@ -3,7 +3,6 @@ plugins {
     id 'org.jetbrains.kotlin.android'
     id 'androidx.navigation.safeargs'
     id 'kotlin-parcelize'
-    id 'kotlin-kapt'
     id 'dagger.hilt.android.plugin'
     id 'com.google.protobuf'
     id 'dev.rikka.tools.refine'
@@ -40,12 +39,12 @@ def hasValidKeystore = keystoreStoreFilePath != null && !keystoreStoreFilePath.t
         file(keystoreStoreFilePath).exists()
 
 android {
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.kieronquinn.app.ambientmusicmod"
         minSdk 28
-        targetSdk 35
+        targetSdk 36
         versionCode version
         versionName tagName
 
@@ -182,11 +181,12 @@ dependencies {
     implementation "dev.rikka.shizuku:provider:$shizuku_version"
     implementation "dev.rikka.tools.refine:runtime:$refine_version"
 
-    //Dagger + Hilt for injection in Astrea
-    implementation "com.google.dagger:hilt-android:2.50"
-    implementation 'com.google.dagger:dagger:2.50'
-    kapt 'com.google.dagger:dagger-compiler:2.50'
-    kapt "com.google.dagger:hilt-compiler:2.50"
+    //Dagger + Hilt for injection. Migrated from kapt to KSP (kapt->KSP upgrade track); the
+    //astrea module still uses kapt for AutoValue, so Kotlin stays on the KSP1-compatible 2.1.x line.
+    implementation "com.google.dagger:hilt-android:2.55"
+    implementation 'com.google.dagger:dagger:2.55'
+    ksp 'com.google.dagger:dagger-compiler:2.55'
+    ksp "com.google.dagger:hilt-compiler:2.55"
 
     //OSS libraries activity
     implementation 'com.google.android.gms:play-services-oss-licenses:17.1.0'
