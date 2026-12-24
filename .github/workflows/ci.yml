@@ -43,9 +43,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "---- gradle.log tail ----"
-          tail -n 200 /tmp/gradle.log
-          gh pr comment 2 --body "$(printf '### Build log (tail)\n\n\`\`\`\n'; tail -n 200 /tmp/gradle.log; printf '\`\`\`\n')" || true
+          echo "---- extracted errors ----"
+          grep -nE "^e: |^w: |error:|Exception in|what went wrong|\* What|FAILURE|Unresolved|Cannot|incompatible|cannot be|expected |required " /tmp/gradle.log | tail -n 150 > /tmp/err.txt
+          cat /tmp/err.txt
+          gh pr comment 2 --body "$(printf '### Build errors (extracted)\n\n\`\`\`\n'; cat /tmp/err.txt; printf '\`\`\`\n')" || true
 
   lint:
     name: Android Lint (informational)
