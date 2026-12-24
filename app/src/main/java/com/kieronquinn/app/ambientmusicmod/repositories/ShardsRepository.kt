@@ -288,13 +288,13 @@ class ShardsRepositoryImpl(
             urlData.second,
             shards.url
         ))
-    }
+    }.flowOn(Dispatchers.IO)
 
     private fun String.isTrustedShardsHost(): Boolean {
         return runCatching {
             Uri.parse(this).host == "storage.googleapis.com"
         }.getOrDefault(false)
-    }.flowOn(Dispatchers.IO)
+    }
 
     private fun ShardsProvider.getCompatibleShardsManifest(): Call<ShardManifest> {
         return if (isArmv7) {
