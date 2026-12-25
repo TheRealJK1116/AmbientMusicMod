@@ -266,18 +266,26 @@ class UpdatesViewModelImpl(
                 }
                 else -> false
             }
-            if(automaticUpdates && shards.updateAvailable && shards.remote != null){
-                //Automatically apply the update, this will trigger a download if possible
-                requestShardUpdate(shards.remote.url, automatic = true)
+            val remote = shards.remote
+            if(automaticUpdates && shards.updateAvailable && remote != null){
+                //Automatically apply the update, this will trigger a download if possible.
+                //Launched rather than awaited: the state flow must not block on Now Playing's
+                //availability, which can take up to the bind timeout on a cold miss.
+                viewModelScope.launch { requestShardUpdate(remote.url, automatic = true) }
             }
             State.Loaded(shards, amm, pam, automaticUpdates, supportsMultipleCountries)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, State.Loading)
 
     /**
-     * Writes the index URL that tells Now Playing to download, and records that it happened.
-     * The card needs the record because writing the URL immediately makes local == remote,
-     * so without it the screen flips to "Up to date" and looks like nothing was attempted.
+     * Writes the index URL that tells Now Playing to download, and records what actually
+     * happened. The card needs the record because writing the URL immediately makes
+     * local == remote, so without it the screen flips to "Up to date" and looks like nothing
+     * was attempted.
+     *
+     * The hand-off is recorded only once it is known - "Handed to Now Playing" used to be
+     * claimed unconditionally, which hid the case where the service was unreachable and no
+     * download was ever started.
      */
     private suspend fun requestShardUpdate(url: String, automatic: Boolean) {
         //The automatic path re-runs on every emission of the state flow, so it must only
@@ -285,12 +293,15 @@ class UpdatesViewModelImpl(
         if(automatic && lastAutoRequestedUrl == url) return
         lastAutoRequestedUrl = url
         downloadSeenSinceRequest = false
-        updateRequestBus.value = ShardUpdateRequest(System.currentTimeMillis(), false)
         Log.i(
             TAG,
             "${if(automatic) "Auto-handing" else "Handing"} music database update to Now Playing: $url"
         )
-        deviceConfigRepository.indexManifest.set(url)
+        val delivered = deviceConfigRepository.handOffIndexManifest(url)
+        updateRequestBus.value = ShardUpdateRequest(System.currentTimeMillis(), false, delivered)
+        if(!delivered){
+            Log.w(TAG, "Music database update could not be handed to Now Playing")
+        }
     }
 
     override fun reload(clearCache: Boolean) {

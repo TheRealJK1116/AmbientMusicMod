@@ -324,10 +324,16 @@ class UpdatesAdapter(
         updateRequest?.let { request ->
             val time = android.text.format.DateFormat.getTimeFormat(context)
                 .format(java.util.Date(request.atMillis))
-            return if(request.downloadStarted){
-                context.getString(R.string.updates_shards_detail_requested_finished, time)
-            }else{
-                context.getString(R.string.updates_shards_detail_requested_no_download, time)
+            return when {
+                request.downloadStarted -> context.getString(
+                    R.string.updates_shards_detail_requested_finished, time
+                )
+                !request.deliveredToPAM -> context.getString(
+                    R.string.updates_shards_detail_requested_failed, time
+                )
+                else -> context.getString(
+                    R.string.updates_shards_detail_requested_no_download, time
+                )
             }
         }
 
