@@ -36,6 +36,14 @@ interface DeviceConfigRepository {
     fun getAllDeviceConfigValues(): List<Pair<String, String>>
     suspend fun sendValues()
 
+    /**
+     * Persists the index manifest URL and hands it to Now Playing's service.
+     *
+     * Returns true only when the service actually received the change, so the caller can
+     * record the outcome honestly instead of claiming a hand-off that never happened.
+     */
+    suspend fun handOffIndexManifest(url: String): Boolean
+
     suspend fun getPrimaryLanguage(): String
     suspend fun getExtraLanguages(): List<String>
 
@@ -55,6 +63,8 @@ class DeviceConfigRepositoryImpl(
 ): BaseSettingsRepositoryImpl(), DeviceConfigRepository {
 
     companion object {
+        private const val TAG = "DeviceConfigRepository"
+
         private const val CACHE_SHARD_ENABLED = "NowPlaying__cache_shard_enabled"
         private const val DEFAULT_CACHE_SHARD_ENABLED = true
 
@@ -227,7 +237,7 @@ class DeviceConfigRepositoryImpl(
     //would.
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, throwable ->
-            Log.w("DeviceConfigRepository", "Device config coroutine failed", throwable)
+            Log.w(TAG, "Device config coroutine failed", throwable)
         }
     )
 
@@ -236,13 +246,50 @@ class DeviceConfigRepositoryImpl(
     }
 
     private fun setupChange() = scope.launch {
+        //Every emission is delivered inside its own try/catch: one bad binder call used to kill
+        //this collector for the rest of the process, silently dropping all future config
+        //changes (including the hand-off after the app had been restarted).
         onChange.collect {
-            serviceRepository.getService()?.onConfigChanged(listOf(it))
+            try {
+                val service = serviceRepository.getService()
+                if (service == null) {
+                    Log.w(TAG, "Could not reach Now Playing to deliver config change: $it")
+                    return@collect
+                }
+                service.onConfigChanged(listOf(it))
+            }catch (e: Exception){
+                Log.w(TAG, "Config change '$it' could not be delivered to Now Playing", e)
+            }
         }
     }
 
     override suspend fun sendValues() {
-        serviceRepository.getService()?.onConfigChanged(KEY_MAP.keys.toList())
+        try {
+            val service = serviceRepository.getService()
+            if (service == null) {
+                Log.w(TAG, "Could not reach Now Playing to send device config values")
+                return
+            }
+            service.onConfigChanged(KEY_MAP.keys.toList())
+        }catch (e: Exception){
+            Log.w(TAG, "Device config values could not be delivered to Now Playing", e)
+        }
+    }
+
+    override suspend fun handOffIndexManifest(url: String): Boolean {
+        indexManifest.set(url)
+        return try {
+            val service = serviceRepository.getService()
+            if(service == null){
+                Log.w(TAG, "Music database update could not be handed to Now Playing - service unavailable")
+                return false
+            }
+            service.onConfigChanged(listOf(INDEX_MANIFEST))
+            true
+        }catch (e: Exception){
+            Log.w(TAG, "Music database update could not be handed to Now Playing", e)
+            false
+        }
     }
 
     override suspend fun getPrimaryLanguage(): String {

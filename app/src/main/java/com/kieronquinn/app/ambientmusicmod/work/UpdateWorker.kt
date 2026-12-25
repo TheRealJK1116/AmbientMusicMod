@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import androidx.work.CoroutineWorker
@@ -77,8 +78,13 @@ class UpdateWorker(
             val shards = shardsRepository.getShardsState(true).first()
             if(shards.updateAvailable && shards.remote != null
                 && settingsRepository.automaticMusicDatabaseUpdates.get()){
-                //Automatically apply the shards update
-                deviceConfigRepository.indexManifest.set(shards.remote.url)
+                //Automatically apply the shards update. The hand-off is reported, not
+                //assumed - if Now Playing is unreachable the notification still shows,
+                //but the failure is logged so it is not mistaken for a successful delivery.
+                val delivered = deviceConfigRepository.handOffIndexManifest(shards.remote.url)
+                if(!delivered){
+                    Log.w(TAG, "Automatic shards update could not be handed to Now Playing")
+                }
                 //Still show notification if others are available
                 if(appUpdatesAvailable){
                     context.showUpdateNotification()

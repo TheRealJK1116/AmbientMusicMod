@@ -119,10 +119,15 @@ interface ShardsRepository {
      * observed afterwards. Without this the card flips straight to "Up to date" the moment
      * the index URL is written - because that immediately makes local == remote - which
      * looks identical to nothing happening at all.
+     *
+     * [deliveredToPAM] is the honest part: it is only true when Now Playing's service was
+     * actually reached and accepted the change, so the UI cannot claim a hand-off that
+     * never happened.
      */
     data class ShardUpdateRequest(
         val atMillis: Long,
-        val downloadStarted: Boolean
+        val downloadStarted: Boolean,
+        val deliveredToPAM: Boolean
     )
 
     data class LocalShardsState(

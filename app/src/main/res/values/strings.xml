@@ -442,6 +442,7 @@
     <string name="updates_shards_detail_requested">Handed to Now Playing at %1$s</string>
     <string name="updates_shards_detail_requested_no_download">Handed to Now Playing at %1$s — no download has started</string>
     <string name="updates_shards_detail_requested_finished">Handed to Now Playing at %1$s — download finished</string>
+    <string name="updates_shards_detail_requested_failed">Could not reach Now Playing at %1$s — update not handed off</string>
 
     <string name="updates_shards_step_fetch_manifest">fetching manifest</string>
     <string name="updates_shards_step_verify_host">verifying download host</string>
